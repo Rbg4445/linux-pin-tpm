@@ -14,6 +14,7 @@ pub mod pinkdf;
 mod pinlock;
 mod service;
 mod store;
+mod turns;
 
 pub use blob::KeyBlob;
 pub use engine::{Engine, LockoutStatus, TpmSource};

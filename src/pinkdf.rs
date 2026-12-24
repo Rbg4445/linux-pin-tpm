@@ -45,27 +45,15 @@ pub struct Params {
 
 impl Params {
     /// 64 MiB, 3 passes, 1 lane: about a tenth of a second on a laptop.
-    pub const DEFAULT: Self = Self {
-        memory_kib: 64 * 1024,
-        passes: 3,
-        lanes: 1,
-    };
+    pub const DEFAULT: Self = Self { memory_kib: 64 * 1024, passes: 3, lanes: 1 };
 
     /// The weakest parameters that are accepted at all: below these a record is refused rather
     /// than trusted, so that a damaged or forged record cannot make the stretching trivial.
-    pub const MINIMUM: Self = Self {
-        memory_kib: 16 * 1024,
-        passes: 2,
-        lanes: 1,
-    };
+    pub const MINIMUM: Self = Self { memory_kib: 16 * 1024, passes: 2, lanes: 1 };
 
     /// The most that is accepted: above these a record is refused too, so that a forged record
     /// cannot make the daemon allocate gigabytes or compute for minutes.
-    pub const MAXIMUM: Self = Self {
-        memory_kib: 128 * 1024,
-        passes: 16,
-        lanes: 8,
-    };
+    pub const MAXIMUM: Self = Self { memory_kib: 128 * 1024, passes: 16, lanes: 8 };
 
     /// Whether the parameters are between [`Params::MINIMUM`] and [`Params::MAXIMUM`].
     pub fn acceptable(&self) -> bool {
@@ -124,9 +112,7 @@ pub fn stretch(
     // dropped, on every path.
     let blocks = argon_params.block_count();
     let mut memory: Zeroizing<Vec<Block>> = Zeroizing::new(Vec::new());
-    memory
-        .try_reserve_exact(blocks)
-        .map_err(|_| KdfError::Failed)?;
+    memory.try_reserve_exact(blocks).map_err(|_| KdfError::Failed)?;
     memory.resize(blocks, Block::default());
     let argon = Argon2::new(Algorithm::Argon2id, Version::V0x13, argon_params);
     let mut out = Zeroizing::new([0_u8; OUTPUT_BYTES]);
@@ -166,10 +152,7 @@ mod tests {
         let mut changed = salt();
         changed[15] ^= 1;
         let other_salt = stretch(b"1234", &changed, &FAST, UID).unwrap();
-        let more = Params {
-            passes: FAST.passes + 1,
-            ..FAST
-        };
+        let more = Params { passes: FAST.passes + 1, ..FAST };
         let other_params = stretch(b"1234", &salt(), &more, UID).unwrap();
         for other in [other_pin, other_salt, other_params] {
             assert_ne!(base.as_bytes(), other.as_bytes());
@@ -198,10 +181,7 @@ mod tests {
             Params { lanes: 0, ..FAST },
             Params { lanes: Params::MAXIMUM.lanes + 1, ..FAST },
         ] {
-            assert_eq!(
-                stretch(b"1234", &salt(), &params, UID).err(),
-                Some(KdfError::BadParams)
-            );
+            assert_eq!(stretch(b"1234", &salt(), &params, UID).err(), Some(KdfError::BadParams));
         }
         assert!(Params::DEFAULT.acceptable());
     }

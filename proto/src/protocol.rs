@@ -175,7 +175,8 @@ mod tests {
 
     #[test]
     fn request_round_trip() {
-        let req = Request { op: Op::SetPin, uid: 1000, pin: pin("123456"), new_pin: pin("123456789012") };
+        let req =
+            Request { op: Op::SetPin, uid: 1000, pin: pin("123456"), new_pin: pin("123456789012") };
         let back = Request::decode(&encoded(req)).unwrap();
         assert_eq!((back.op, back.uid), (Op::SetPin, 1000));
         assert_eq!(back.pin.unwrap().as_bytes(), b"123456");
@@ -186,7 +187,9 @@ mod tests {
     fn malformed_requests_are_rejected() {
         let good = encoded(Request { op: Op::Verify, uid: 1, pin: pin("123456"), new_pin: None });
         assert!(Request::decode(&good).is_some());
-        for (index, value) in [(0, 1), (1, 0), (1, 9), (6, 5), (6, 13), (6, 255), (7, b'x'), (7, 0xff), (19, 1)] {
+        for (index, value) in
+            [(0, 1), (1, 0), (1, 9), (6, 5), (6, 13), (6, 255), (7, b'x'), (7, 0xff), (19, 1)]
+        {
             let mut bad = good;
             bad[index] = value;
             assert!(Request::decode(&bad).is_none(), "byte {index} = {value}");
@@ -202,12 +205,8 @@ mod tests {
             state ^= state << 17;
             state
         };
-        let good = encoded(Request {
-            op: Op::SetPin,
-            uid: 1,
-            pin: pin("493817"),
-            new_pin: pin("580264"),
-        });
+        let good =
+            encoded(Request { op: Op::SetPin, uid: 1, pin: pin("493817"), new_pin: pin("580264") });
         let mut accepted = 0;
         for _ in 0..200_000 {
             let mut data = good;

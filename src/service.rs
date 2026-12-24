@@ -24,6 +24,10 @@ impl Service {
         Ok(Service { store: Store::open(state_dir)?, tpm, params })
     }
 
+    pub(crate) fn store(&self) -> Store {
+        self.store.clone()
+    }
+
     /// `caller` must come from the kernel, not from the request.
     pub fn handle(&mut self, caller: u32, req: &Request) -> Reply {
         let status = self.run(caller, req).unwrap_or_else(|e| {

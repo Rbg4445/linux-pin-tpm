@@ -119,6 +119,8 @@ impl Pam {
 
     pub fn log(&self, priority: c_int, text: &CStr) {
         let user = self.user().map(|(name, _)| name).unwrap_or_default();
-        unsafe { pam_syslog(self.0, priority, c"%s for %s".as_ptr(), text.as_ptr(), user.as_ptr()) };
+        unsafe {
+            pam_syslog(self.0, priority, c"%s for %s".as_ptr(), text.as_ptr(), user.as_ptr())
+        };
     }
 }

@@ -155,7 +155,10 @@ fn a_block_ends_by_itself_and_the_next_one_is_longer() {
             assert_eq!(verify(&mut s, ALICE, "000000"), Status::WrongPin);
         }
         assert_eq!(verify(&mut s, ALICE, "493817"), Status::Blocked);
-        assert_eq!(s.handle(ALICE, &request(Op::Status, ALICE, None, None)).status, Status::Blocked);
+        assert_eq!(
+            s.handle(ALICE, &request(Op::Status, ALICE, None, None)).status,
+            Status::Blocked
+        );
         assert!((minutes * 60 - 5..=minutes * 60).contains(&(until() - now())), "{minutes}");
         // Let the time pass.
         let mut record = fs::read(&file).unwrap();

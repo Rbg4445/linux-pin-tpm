@@ -1,0 +1,37 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 330" font-family="system-ui, 'Segoe UI', 'Noto Sans', sans-serif" role="img" aria-label="The lock screen or sudo hands the PIN to the PAM module. The module asks the daemon, which has the TPM check it. On any problem, the password is asked for.">
+  <defs>
+    <marker id="ok" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0 0L10 5L0 10z" fill="#7fb4e6"/></marker>
+    <marker id="ok2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0 0L10 5L0 10z" fill="#e6b566"/></marker>
+  </defs>
+  <rect width="960" height="330" rx="14" fill="#12263c"/>
+  <g fill="#1d3a59" stroke="#3f6f9f" stroke-width="1.5">
+    <rect x="24" y="50" width="170" height="96" rx="10"/>
+    <rect x="270" y="50" width="170" height="96" rx="10"/>
+    <rect x="516" y="50" width="170" height="96" rx="10"/>
+    <rect x="766" y="50" width="170" height="96" rx="10"/>
+  </g>
+  <rect x="270" y="226" width="170" height="72" rx="10" fill="#3b3122" stroke="#e6b566" stroke-width="1.5"/>
+  <g fill="#fff" font-size="17" font-weight="600" text-anchor="middle">
+    <text x="109" y="92">Lock screen, sudo</text>
+    <text x="355" y="92">PAM module</text>
+    <text x="601" y="92">PIN daemon</text>
+    <text x="851" y="92">TPM chip</text>
+    <text x="355" y="258">Your password</text>
+  </g>
+  <g fill="#b9cde2" font-size="13" text-anchor="middle">
+    <text x="109" y="116">you type the PIN</text>
+    <text x="355" y="116">checks who is asking</text>
+    <text x="601" y="116">counts the attempts</text>
+    <text x="851" y="116">checks the PIN</text>
+    <text x="355" y="280" fill="#ecd3a4">always the fallback</text>
+  </g>
+  <g stroke="#7fb4e6" stroke-width="2" fill="none" marker-end="url(#ok)">
+    <path d="M194 98H268"/><path d="M440 98H514"/><path d="M686 98H764"/>
+  </g>
+  <path d="M355 146V224" stroke="#e6b566" stroke-width="2" stroke-dasharray="6 5" fill="none" marker-end="url(#ok2)"/>
+  <text x="370" y="190" fill="#ecd3a4" font-size="13">wrong PIN, blocked, or something is broken</text>
+  <g fill="#b9cde2" font-size="13">
+    <text x="516" y="250">The PIN is never stored, and the chip never sees it as typed.</text>
+    <text x="516" y="272">5 wrong PINs block it for 5 minutes, longer each time.</text>
+  </g>
+</svg>

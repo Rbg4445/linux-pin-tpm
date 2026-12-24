@@ -8,6 +8,7 @@ use std::{
     path::PathBuf,
 };
 
+#[derive(Clone)]
 pub(crate) struct Store {
     dir: PathBuf,
 }
@@ -34,6 +35,11 @@ impl Store {
             Some(data) => Ok(Some(KeyBlob::from_bytes(&data)?)),
             None => Ok(None),
         }
+    }
+
+    /// Whether there is a key, readable or not. Fast.
+    pub fn has_key(&self, uid: u32) -> bool {
+        self.dir.join(format!("{uid}.pinkey")).exists()
     }
 
     pub fn set_key(&self, uid: u32, key: &KeyBlob) -> Result<()> {
@@ -92,12 +98,8 @@ impl Store {
     /// Replaces the file atomically. With `sync`, waits until it is on disk.
     fn write(&self, name: &str, data: &[u8], sync: bool) -> Result<()> {
         let tmp = self.dir.join(format!("{name}.tmp"));
-        let mut file = OpenOptions::new()
-            .write(true)
-            .create(true)
-            .truncate(true)
-            .mode(0o600)
-            .open(&tmp)?;
+        let mut file =
+            OpenOptions::new().write(true).create(true).truncate(true).mode(0o600).open(&tmp)?;
         file.write_all(data)?;
         if sync {
             file.sync_all()?;

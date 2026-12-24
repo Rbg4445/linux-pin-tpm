@@ -13,7 +13,7 @@ Item {
     height: 800
 
     // What the greeter provides as context properties.
-    property string kscreenlocker_userName: "Deneme"
+    property string kscreenlocker_userName: "Demo"
     property string kscreenlocker_userImage: ""
     property Item wallpaper: Rectangle {
         parent: harness

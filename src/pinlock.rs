@@ -113,10 +113,8 @@ impl PinLock {
         record.lockouts = record.lockouts.saturating_add(1);
         record.failures = 0;
         let doublings = (record.lockouts - 1).min(32);
-        let length = self
-            .lockout_secs
-            .saturating_mul(1_u64 << doublings)
-            .min(self.max_lockout_secs);
+        let length =
+            self.lockout_secs.saturating_mul(1_u64 << doublings).min(self.max_lockout_secs);
         record.locked_until = now.saturating_add(length);
         length
     }
@@ -181,9 +179,9 @@ impl PinLock {
     /// [`PinLockError::Locked`] while the uid is locked, with the seconds left.
     pub fn check(&self, uid: u32, now: u64) -> Result<(), PinLockError> {
         match self.records.get(&uid) {
-            Some(record) if now < record.locked_until => Err(PinLockError::Locked {
-                retry_after_secs: record.locked_until - now,
-            }),
+            Some(record) if now < record.locked_until => {
+                Err(PinLockError::Locked { retry_after_secs: record.locked_until - now })
+            }
             _ => Ok(()),
         }
     }
@@ -244,22 +242,15 @@ mod tests {
         assert_eq!(lock.record_failure(1000, 0), 0);
         assert_eq!(lock.check(1000, 0), Ok(()));
         assert_eq!(lock.record_failure(1000, 0), 60);
-        assert_eq!(
-            lock.check(1000, 59),
-            Err(PinLockError::Locked {
-                retry_after_secs: 1
-            })
-        );
+        assert_eq!(lock.check(1000, 59), Err(PinLockError::Locked { retry_after_secs: 1 }));
         assert_eq!(lock.check(1000, 60), Ok(()));
     }
 
     #[test]
     fn each_repeat_lockout_doubles_the_delay_up_to_the_cap() {
         let mut lock = PinLock::new(1, 60, 200);
-        let lengths: Vec<u64> = [0, 100, 300, 700]
-            .iter()
-            .map(|now| lock.record_failure(1000, *now))
-            .collect();
+        let lengths: Vec<u64> =
+            [0, 100, 300, 700].iter().map(|now| lock.record_failure(1000, *now)).collect();
         assert_eq!(lengths, vec![60, 120, 200, 200]);
     }
 
@@ -272,12 +263,7 @@ mod tests {
         lock.record_pin_success(1000);
         assert_eq!(
             lock.records(),
-            vec![Record {
-                uid: 2000,
-                failures: 1,
-                lockouts: 0,
-                locked_until: 0
-            }]
+            vec![Record { uid: 2000, failures: 1, lockouts: 0, locked_until: 0 }]
         );
     }
 
@@ -299,12 +285,7 @@ mod tests {
 
     #[test]
     fn a_uid_that_appears_twice_is_refused() {
-        let twice = Record {
-            uid: 1000,
-            failures: 1,
-            lockouts: 0,
-            locked_until: 0,
-        };
+        let twice = Record { uid: 1000, failures: 1, lockouts: 0, locked_until: 0 };
         assert_eq!(
             PinLock::restore(3, 60, 3600, 0, vec![twice.clone(), twice]).unwrap_err(),
             PinLockError::BadRecords
@@ -315,36 +296,15 @@ mod tests {
     fn a_lowered_limit_locks_only_the_users_who_passed_it() {
         // Saved when the limit was five; the limit is three now.
         let records = vec![
-            Record {
-                uid: 1000,
-                failures: 4,
-                lockouts: 0,
-                locked_until: 0,
-            },
-            Record {
-                uid: 1001,
-                failures: 2,
-                lockouts: 0,
-                locked_until: 0,
-            },
+            Record { uid: 1000, failures: 4, lockouts: 0, locked_until: 0 },
+            Record { uid: 1001, failures: 2, lockouts: 0, locked_until: 0 },
         ];
         let lock = PinLock::restore(3, 60, 3600, 500, records).unwrap();
-        assert_eq!(
-            lock.check(1000, 510),
-            Err(PinLockError::Locked {
-                retry_after_secs: 50
-            })
-        );
+        assert_eq!(lock.check(1000, 510), Err(PinLockError::Locked { retry_after_secs: 50 }));
         assert_eq!(lock.check(1000, 560), Ok(()));
         // The user who is under the new limit keeps their count and is not locked.
         assert_eq!(lock.check(1001, 510), Ok(()));
-        assert_eq!(
-            lock.records()
-                .iter()
-                .find(|r| r.uid == 1001)
-                .map(|r| r.failures),
-            Some(2)
-        );
+        assert_eq!(lock.records().iter().find(|r| r.uid == 1001).map(|r| r.failures), Some(2));
     }
 
     #[test]
@@ -368,12 +328,7 @@ mod tests {
         lock.reserve(1000, 0).unwrap();
         lock.reserve(1000, 0).unwrap();
         assert_eq!(lock.settle_failed(1000, 0), 60);
-        assert_eq!(
-            lock.reserve(1000, 10),
-            Err(PinLockError::Locked {
-                retry_after_secs: 50
-            })
-        );
+        assert_eq!(lock.reserve(1000, 10), Err(PinLockError::Locked { retry_after_secs: 50 }));
         // The second failure arrives while the user is locked: not counted again.
         assert_eq!(lock.settle_failed(1000, 10), 0);
         // After the lockout the count starts again.

@@ -1,4 +1,4 @@
-use crate::Service;
+use crate::{Service, store::Store, turns::Turns};
 use linux_pin_tpm_proto::{REQUEST_LEN, Reply, Request, Status, read_message};
 use std::{
     collections::HashMap,
@@ -19,13 +19,22 @@ const READ_TIMEOUT: Duration = Duration::from_secs(2);
 /// Clients give up long before this; it only has to be clear that the TPM (or
 /// the disk) hangs rather than being slow.
 pub const STUCK_AFTER: Duration = Duration::from_secs(30);
-const MAX_CONNECTIONS: usize = 64;
+/// Clients wait about this long, too.
+const TURN_TIMEOUT: Duration = Duration::from_secs(5);
 /// Keeps one user from using up all connections.
 const MAX_CONNECTIONS_PER_USER: usize = 4;
-/// Root asks on behalf of everyone who runs sudo. Comes on top of the total.
+/// For all users without a PIN together. With user namespaces, anyone can come
+/// as thousands of different users. Those with a PIN do not depend on this:
+/// only root can give someone the first PIN.
+const MAX_CONNECTIONS_WITHOUT_PIN: usize = 16;
+/// Root asks on behalf of everyone who runs sudo.
 const MAX_CONNECTIONS_ROOT: usize = 32;
+/// Stands for all users without a PIN. The kernel never uses this uid.
+const WITHOUT_PIN: u32 = u32::MAX;
 
 struct Shared {
+    store: Store,
+    turns: Turns,
     service: Mutex<Service>,
     busy_since: Mutex<Option<Instant>>,
     connections: Mutex<HashMap<u32, usize>>,
@@ -48,6 +57,8 @@ pub fn serve(service: Service, socket: &Path, stuck_after: Duration) -> io::Resu
     fs::set_permissions(socket, fs::Permissions::from_mode(0o666))?;
 
     let shared = Arc::new(Shared {
+        store: service.store(),
+        turns: Turns::default(),
         service: Mutex::new(service),
         busy_since: Mutex::new(None),
         connections: Mutex::new(HashMap::new()),
@@ -68,7 +79,8 @@ pub fn serve(service: Service, socket: &Path, stuck_after: Duration) -> io::Resu
             continue;
         };
         let uid = peer.uid.as_raw();
-        if !shared.admit(uid) {
+        let account = shared.account(uid);
+        if !shared.admit(account) {
             continue;
         }
         let worker = shared.clone();
@@ -76,7 +88,7 @@ pub fn serve(service: Service, socket: &Path, stuck_after: Duration) -> io::Resu
             let reply = worker.answer(&stream, uid);
             // Before replying: the client may come back at once, and must not
             // be refused because this connection still counts.
-            worker.release(uid);
+            worker.release(account);
             // Errors here are the client's: it left, stalled or sent garbage.
             if let Ok(reply) = reply {
                 let _ = (&stream).write_all(&reply.encode());
@@ -84,35 +96,37 @@ pub fn serve(service: Service, socket: &Path, stuck_after: Duration) -> io::Resu
         });
         if let Err(e) = spawned {
             eprintln!("cannot start a thread: {e}");
-            shared.release(uid);
+            shared.release(account);
         }
     }
     Ok(())
 }
 
 impl Shared {
-    fn admit(&self, uid: u32) -> bool {
+    /// Who a connection counts for.
+    fn account(&self, uid: u32) -> u32 {
+        if uid == 0 || self.store.has_key(uid) { uid } else { WITHOUT_PIN }
+    }
+
+    fn admit(&self, account: u32) -> bool {
         let mut connections = self.connections.lock().unwrap();
-        let total: usize = connections.iter().filter(|(u, _)| **u != 0).map(|(_, n)| n).sum();
-        let own = connections.entry(uid).or_default();
-        let ok = match uid {
-            0 => *own < MAX_CONNECTIONS_ROOT,
-            _ => *own < MAX_CONNECTIONS_PER_USER && total < MAX_CONNECTIONS,
+        let own = connections.entry(account).or_default();
+        let limit = match account {
+            0 => MAX_CONNECTIONS_ROOT,
+            WITHOUT_PIN => MAX_CONNECTIONS_WITHOUT_PIN,
+            _ => MAX_CONNECTIONS_PER_USER,
         };
-        if ok {
-            *own += 1;
-        } else if *own == 0 {
-            connections.remove(&uid);
-        }
+        let ok = *own < limit;
+        *own += usize::from(ok);
         ok
     }
 
-    fn release(&self, uid: u32) {
+    fn release(&self, account: u32) {
         let mut connections = self.connections.lock().unwrap();
-        if let Some(own) = connections.get_mut(&uid) {
+        if let Some(own) = connections.get_mut(&account) {
             *own -= 1;
             if *own == 0 {
-                connections.remove(&uid);
+                connections.remove(&account);
             }
         }
     }
@@ -123,6 +137,10 @@ impl Shared {
         read_message(stream, &mut data[..], READ_TIMEOUT)?;
         Ok(match Request::decode(&data) {
             Some(req) => {
+                // Root mostly asks for the user who runs sudo.
+                let who = if uid == 0 { req.uid } else { self.account(uid) };
+                let _turn =
+                    self.turns.wait(who, TURN_TIMEOUT).ok_or(io::ErrorKind::ResourceBusy)?;
                 let mut service = self.service.lock().unwrap();
                 *self.busy_since.lock().unwrap() = Some(Instant::now());
                 let reply = service.handle(uid, &req);

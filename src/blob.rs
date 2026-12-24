@@ -57,9 +57,8 @@ impl KeyBlob {
         let mut rest = data.strip_prefix(MAGIC).ok_or(Error::BadKeyFile)?;
         let mut next = || -> Result<Vec<u8>> {
             let (len, tail) = rest.split_first_chunk::<2>().ok_or(Error::BadKeyFile)?;
-            let (part, tail) = tail
-                .split_at_checked(u16::from_be_bytes(*len).into())
-                .ok_or(Error::BadKeyFile)?;
+            let (part, tail) =
+                tail.split_at_checked(u16::from_be_bytes(*len).into()).ok_or(Error::BadKeyFile)?;
             rest = tail;
             Ok(part.to_vec())
         };

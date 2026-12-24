@@ -54,13 +54,7 @@ fn main() -> ExitCode {
     }
 }
 
-fn run(
-    op: Op,
-    uid: u32,
-    root: bool,
-    stdin: bool,
-    socket: &str,
-) -> Result<Reply, Box<dyn Error>> {
+fn run(op: Op, uid: u32, root: bool, stdin: bool, socket: &str) -> Result<Reply, Box<dyn Error>> {
     let mut req = Request { op, uid, pin: None, new_pin: None };
     if op == Op::Verify || (op == Op::SetPin && !root) {
         req.pin = Some(read_pin("PIN: ", stdin)?);
@@ -104,16 +98,24 @@ fn report(op: Op, reply: Reply) -> ExitCode {
         (Status::Ok, Op::Remove) => (0, "PIN removed".into()),
         (Status::WrongPin, _) => (1, format!("wrong PIN, {left} attempts left")),
         (Status::Blocked, _) => (2, "too many wrong PINs; use your password for now".into()),
-        (Status::TpmLocked, _) => (2, "the TPM allows no more attempts for now; use your password".into()),
+        (Status::TpmLocked, _) => {
+            (2, "the TPM allows no more attempts for now; use your password".into())
+        }
         (Status::NotEnrolled, _) => (3, "no PIN is set".into()),
         (Status::Denied, _) => (3, "not allowed; run as root".into()),
         (Status::Invalid, _) => (3, "invalid request".into()),
         (Status::WeakPin, _) => (3, "that PIN is too easy to guess".into()),
-        (Status::WrongTpm, _) => {
-            (3, "this is not the TPM the PIN was set on; as root, remove the PIN and set it again".into())
-        }
+        (Status::WrongTpm, _) => (
+            3,
+            "this is not the TPM the PIN was set on; as root, remove the PIN and set it again"
+                .into(),
+        ),
         (Status::Failed, _) => (3, "the daemon hit an error; see its log".into()),
     };
-    if code == 0 { println!("{text}") } else { eprintln!("{text}") }
+    if code == 0 {
+        println!("{text}")
+    } else {
+        eprintln!("{text}")
+    }
     ExitCode::from(code)
 }

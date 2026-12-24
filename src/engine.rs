@@ -8,7 +8,10 @@ use std::str::FromStr;
 use tss_esapi::{
     Context, TctiNameConf,
     attributes::{ObjectAttributesBuilder, SessionAttributesBuilder},
-    constants::{CapabilityType, PropertyTag, SessionType, tss::{TPM2_RH_NULL, TPM2_ST_HASHCHECK}},
+    constants::{
+        CapabilityType, PropertyTag, SessionType,
+        tss::{TPM2_RH_NULL, TPM2_ST_HASHCHECK},
+    },
     handles::{KeyHandle, ObjectHandle, SessionHandle},
     interface_types::{
         algorithm::{HashingAlgorithm, PublicAlgorithm},
@@ -16,9 +19,9 @@ use tss_esapi::{
         resource_handles::Hierarchy,
     },
     structures::{
-        Auth, CapabilityData, Digest, EccPoint, EccScheme, HashScheme, Private, Public, PublicBuilder,
-        PublicEccParametersBuilder, Signature, SignatureScheme,
-        SymmetricDefinition, SymmetricDefinitionObject,
+        Auth, CapabilityData, Digest, EccPoint, EccScheme, HashScheme, Private, Public,
+        PublicBuilder, PublicEccParametersBuilder, Signature, SignatureScheme, SymmetricDefinition,
+        SymmetricDefinitionObject,
     },
     traits::{Marshall, UnMarshall},
     tss2_esys::TPMT_TK_HASHCHECK,
@@ -82,7 +85,13 @@ impl Engine {
     }
 
     /// Gives the same key a new PIN. The TPM itself checks the old one.
-    pub fn change_pin(&mut self, uid: u32, blob: &KeyBlob, old: &Pin, new: &Pin) -> Result<KeyBlob> {
+    pub fn change_pin(
+        &mut self,
+        uid: u32,
+        blob: &KeyBlob,
+        old: &Pin,
+        new: &Pin,
+    ) -> Result<KeyBlob> {
         let kdf = self.new_kdf()?;
         let (old, new_auth) = (auth(uid, old, &blob.kdf)?, auth(uid, new, &kdf)?);
         let (public, private) = blob.key()?;
@@ -159,10 +168,9 @@ impl Engine {
     ) -> Result<T> {
         let ctx = &mut self.ctx;
         let template = parent_template()?;
-        let created = ctx
-            .execute_with_nullauth_session(|ctx| {
-                ctx.create_primary(Hierarchy::Owner, template, None, None, None, None)
-            })?;
+        let created = ctx.execute_with_nullauth_session(|ctx| {
+            ctx.create_primary(Hierarchy::Owner, template, None, None, None, None)
+        })?;
         let parent = created.key_handle;
         let result = match created.out_public.marshall() {
             Ok(public) if expected.is_none_or(|e| e == public) => {
@@ -308,7 +316,9 @@ mod tests {
             EccParameter::try_from(&n[start..]).unwrap()
         };
         let (r, s) = signature.split_bytes();
-        Signature::EcDsa(EccSignature::create(HashingAlgorithm::Sha256, part(&r), part(&s)).unwrap())
+        Signature::EcDsa(
+            EccSignature::create(HashingAlgorithm::Sha256, part(&r), part(&s)).unwrap(),
+        )
     }
 
     /// A TPM in the middle can return any signature, but not one that counts.

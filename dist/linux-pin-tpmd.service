@@ -7,6 +7,9 @@ Restart=on-failure
 RestartSec=1
 # The library logs every wrong PIN as an error of its own.
 Environment=TSS2_LOG=all+none
+# The TPM library does not wipe its copies of the PIN. Overwrite freed memory
+# and return the stacks of finished threads, so that none stay behind.
+Environment=GLIBC_TUNABLES=glibc.malloc.perturb=165:glibc.malloc.tcache_count=0:glibc.pthread.stack_cache_size=0
 
 DynamicUser=yes
 StateDirectory=linux-pin-tpm
@@ -14,7 +17,8 @@ StateDirectoryMode=0700
 RuntimeDirectory=linux-pin-tpm
 UMask=0077
 LimitCORE=0
-MemoryMax=64M
+# Stretching a PIN takes 64 MiB, or up to 128 MiB with other settings.
+MemoryMax=192M
 MemorySwapMax=0
 TasksMax=128
 
@@ -22,7 +26,10 @@ NoNewPrivileges=yes
 CapabilityBoundingSet=
 ProtectSystem=strict
 ProtectHome=yes
-PrivateDevices=yes
+# The TPM and nothing else. Its device belongs to the group tss.
+DevicePolicy=closed
+DeviceAllow=/dev/tpmrm0 rw
+SupplementaryGroups=tss
 PrivateTmp=yes
 ProtectProc=invisible
 ProtectClock=yes
@@ -39,10 +46,9 @@ MemoryDenyWriteExecute=yes
 SystemCallArchitectures=native
 SystemCallFilter=@system-service
 SystemCallFilter=~@privileged @resources
-# TCP to swtpm on localhost only.
-RestrictAddressFamilies=AF_UNIX AF_INET
+PrivateNetwork=yes
+RestrictAddressFamilies=AF_UNIX
 IPAddressDeny=any
-IPAddressAllow=localhost
 
 [Install]
 WantedBy=multi-user.target

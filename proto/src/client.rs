@@ -1,8 +1,15 @@
-use crate::{REPLY_LEN, Reply, Request, read_message};
+use crate::{REPLY_LEN, REQUEST_LEN, Reply, Request, read_message};
 use rustix::net::{
     AddressFamily, SendFlags, SocketAddrUnix, SocketFlags, SocketType, connect, send, socket_with,
 };
-use std::{io, os::unix::net::UnixStream, path::Path, time::Duration};
+use std::{
+    io,
+    os::unix::net::UnixStream,
+    path::Path,
+    thread::sleep,
+    time::{Duration, Instant},
+};
+use zeroize::Zeroizing;
 
 pub const DEFAULT_SOCKET: &str = "/run/linux-pin-tpm/socket";
 
@@ -19,17 +26,25 @@ pub fn call(socket: &Path, req: &Request, timeout: Duration) -> io::Result<Reply
         SocketFlags::CLOEXEC | SocketFlags::NONBLOCK,
         None,
     )?;
-    connect(&fd, &SocketAddrUnix::new(socket)?)?;
+    let deadline = Instant::now() + timeout;
+    // The queue is also full for a moment when someone floods the daemon.
+    while let Err(e) = connect(&fd, &SocketAddrUnix::new(socket)?) {
+        if e != rustix::io::Errno::AGAIN || Instant::now() >= deadline {
+            return Err(e.into());
+        }
+        sleep(Duration::from_millis(10));
+    }
     // The request fits any socket buffer, so this does not wait. Without
     // NOSIGNAL, a daemon that just went away would kill us with SIGPIPE.
-    let data = req.encode();
+    let mut data = Zeroizing::new([0; REQUEST_LEN]);
+    req.encode(&mut data);
     if send(&fd, &data[..], SendFlags::NOSIGNAL)? != data.len() {
         return Err(io::ErrorKind::WriteZero.into());
     }
     let stream = UnixStream::from(fd);
     stream.set_nonblocking(false)?;
     let mut reply = [0; REPLY_LEN];
-    read_message(&stream, &mut reply, timeout)?;
+    read_message(&stream, &mut reply, deadline.saturating_duration_since(Instant::now()))?;
     Reply::decode(reply).ok_or_else(|| io::ErrorKind::InvalidData.into())
 }
 
@@ -37,7 +52,7 @@ pub fn call(socket: &Path, req: &Request, timeout: Duration) -> io::Result<Reply
 mod tests {
     use super::*;
     use crate::{Op, Request};
-    use std::{os::unix::net::UnixListener, time::Instant};
+    use std::os::unix::net::UnixListener;
 
     #[test]
     fn frozen_daemon_with_a_full_queue_does_not_block() {

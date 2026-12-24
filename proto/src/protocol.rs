@@ -6,9 +6,8 @@ use std::{
     os::unix::net::UnixStream,
     time::{Duration, Instant},
 };
-use zeroize::Zeroizing;
 
-const VERSION: u8 = 2;
+const VERSION: u8 = 3;
 const PIN_FIELD: usize = 1 + 12;
 pub const REQUEST_LEN: usize = 2 + 4 + 2 * PIN_FIELD;
 pub const REPLY_LEN: usize = 2;
@@ -23,6 +22,8 @@ pub enum Op {
     Status = 3,
     /// Forget failed attempts. Root only.
     Reset = 4,
+    /// Delete the PIN. Root only.
+    Remove = 5,
 }
 
 #[derive(Debug)]
@@ -38,7 +39,7 @@ pub struct Request {
 pub enum Status {
     Ok = 0,
     WrongPin = 1,
-    /// Too many failures for this user; root must reset them.
+    /// Too many failures for this user; it ends by itself after a while.
     Blocked = 2,
     /// The TPM is locked, or so close to it that no attempt is allowed.
     TpmLocked = 3,
@@ -48,6 +49,8 @@ pub enum Status {
     Failed = 7,
     /// The new PIN is too easy to guess.
     WeakPin = 8,
+    /// The TPM is not the one that holds the key.
+    WrongTpm = 9,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -57,8 +60,10 @@ pub struct Reply {
 }
 
 impl Request {
-    pub fn encode(&self) -> Zeroizing<[u8; REQUEST_LEN]> {
-        let mut out = Zeroizing::new([0; REQUEST_LEN]);
+    /// Writes into the caller's buffer: returning an array would leave a copy
+    /// of the PIN behind on the stack.
+    pub fn encode(&self, out: &mut [u8; REQUEST_LEN]) {
+        out.fill(0);
         out[0] = VERSION;
         out[1] = self.op as u8;
         out[2..6].copy_from_slice(&self.uid.to_be_bytes());
@@ -69,7 +74,6 @@ impl Request {
                 field[1..=pin.len()].copy_from_slice(pin);
             }
         }
-        out
     }
 
     pub fn decode(data: &[u8; REQUEST_LEN]) -> Option<Self> {
@@ -81,6 +85,7 @@ impl Request {
             2 => Op::SetPin,
             3 => Op::Status,
             4 => Op::Reset,
+            5 => Op::Remove,
             _ => return None,
         };
         let mut pins = data[6..].chunks_exact(PIN_FIELD).map(decode_pin);
@@ -120,6 +125,7 @@ impl Reply {
             6 => Status::Invalid,
             7 => Status::Failed,
             8 => Status::WeakPin,
+            9 => Status::WrongTpm,
             _ => return None,
         };
         Some(Reply { status, attempts_left: data[1] })
@@ -157,6 +163,12 @@ pub fn read_message(
 mod tests {
     use super::*;
 
+    fn encoded(req: Request) -> [u8; REQUEST_LEN] {
+        let mut out = [0; REQUEST_LEN];
+        req.encode(&mut out);
+        out
+    }
+
     fn pin(s: &str) -> Option<Pin> {
         Some(Pin::new(s.into()).unwrap())
     }
@@ -164,7 +176,7 @@ mod tests {
     #[test]
     fn request_round_trip() {
         let req = Request { op: Op::SetPin, uid: 1000, pin: pin("123456"), new_pin: pin("123456789012") };
-        let back = Request::decode(&req.encode()).unwrap();
+        let back = Request::decode(&encoded(req)).unwrap();
         assert_eq!((back.op, back.uid), (Op::SetPin, 1000));
         assert_eq!(back.pin.unwrap().as_bytes(), b"123456");
         assert_eq!(back.new_pin.unwrap().as_bytes(), b"123456789012");
@@ -172,12 +184,45 @@ mod tests {
 
     #[test]
     fn malformed_requests_are_rejected() {
-        let good = *Request { op: Op::Verify, uid: 1, pin: pin("123456"), new_pin: None }.encode();
+        let good = encoded(Request { op: Op::Verify, uid: 1, pin: pin("123456"), new_pin: None });
         assert!(Request::decode(&good).is_some());
         for (index, value) in [(0, 1), (1, 0), (1, 9), (6, 5), (6, 13), (6, 255), (7, b'x'), (7, 0xff), (19, 1)] {
             let mut bad = good;
             bad[index] = value;
             assert!(Request::decode(&bad).is_none(), "byte {index} = {value}");
         }
+    }
+
+    #[test]
+    fn random_requests_never_panic_or_yield_odd_pins() {
+        let mut state = 0x9e37_79b9_7f4a_7c15_u64;
+        let mut random = || {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            state
+        };
+        let good = encoded(Request {
+            op: Op::SetPin,
+            uid: 1,
+            pin: pin("493817"),
+            new_pin: pin("580264"),
+        });
+        let mut accepted = 0;
+        for _ in 0..200_000 {
+            let mut data = good;
+            for _ in 0..=random() % 4 {
+                data[random() as usize % REQUEST_LEN] = random() as u8;
+            }
+            if let Some(req) = Request::decode(&data) {
+                accepted += 1;
+                for pin in [req.pin, req.new_pin].into_iter().flatten() {
+                    assert!((6..=12).contains(&pin.as_bytes().len()));
+                    assert!(pin.as_bytes().iter().all(u8::is_ascii_digit));
+                }
+            }
+            let _ = Reply::decode([random() as u8, random() as u8]);
+        }
+        assert!(accepted > 1000, "the test must get past the header");
     }
 }

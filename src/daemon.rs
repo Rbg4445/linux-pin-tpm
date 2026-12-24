@@ -73,9 +73,14 @@ pub fn serve(service: Service, socket: &Path, stuck_after: Duration) -> io::Resu
         }
         let worker = shared.clone();
         let spawned = thread::Builder::new().stack_size(512 * 1024).spawn(move || {
-            // Errors here are the client's: it left, stalled or sent garbage.
-            let _ = worker.answer(&stream, uid);
+            let reply = worker.answer(&stream, uid);
+            // Before replying: the client may come back at once, and must not
+            // be refused because this connection still counts.
             worker.release(uid);
+            // Errors here are the client's: it left, stalled or sent garbage.
+            if let Ok(reply) = reply {
+                let _ = (&stream).write_all(&reply.encode());
+            }
         });
         if let Err(e) = spawned {
             eprintln!("cannot start a thread: {e}");
@@ -112,11 +117,11 @@ impl Shared {
         }
     }
 
-    fn answer(&self, mut stream: &UnixStream, uid: u32) -> io::Result<()> {
+    fn answer(&self, stream: &UnixStream, uid: u32) -> io::Result<Reply> {
         stream.set_write_timeout(Some(READ_TIMEOUT))?;
         let mut data = Zeroizing::new([0; REQUEST_LEN]);
         read_message(stream, &mut data[..], READ_TIMEOUT)?;
-        let reply = match Request::decode(&data) {
+        Ok(match Request::decode(&data) {
             Some(req) => {
                 let mut service = self.service.lock().unwrap();
                 *self.busy_since.lock().unwrap() = Some(Instant::now());
@@ -125,8 +130,7 @@ impl Shared {
                 reply
             }
             None => Reply { status: Status::Invalid, attempts_left: 0 },
-        };
-        stream.write_all(&reply.encode())
+        })
     }
 }
 

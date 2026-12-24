@@ -1,7 +1,7 @@
 //! Starts a private `swtpm` process for each test.
 #![allow(dead_code)] // each test binary uses a different part
 
-use linux_pin_tpm::{Engine, Pin};
+use linux_pin_tpm::{Engine, Pin, TpmSource, pinkdf::Params};
 use std::{
     fs,
     net::TcpListener,
@@ -65,7 +65,11 @@ impl Swtpm {
     }
 
     pub fn engine(&self) -> Engine {
-        Engine::connect_swtpm(self.port).unwrap()
+        Engine::connect(&self.source(), Params::MINIMUM).unwrap()
+    }
+
+    pub fn source(&self) -> TpmSource {
+        TpmSource::InsecureSwtpm(self.port)
     }
 
     pub fn dictionary_lockout(&self, args: &[&str]) {

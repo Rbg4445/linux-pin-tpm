@@ -1,4 +1,8 @@
-use crate::{Error, KeyBlob, Pin, Result};
+use crate::{
+    Error, KeyBlob, Pin, Result,
+    blob::Kdf,
+    pinkdf::{self, Params},
+};
 use p256::ecdsa::{Signature as P256Signature, VerifyingKey, signature::hazmat::PrehashVerifier};
 use std::str::FromStr;
 use tss_esapi::{
@@ -29,21 +33,40 @@ pub struct LockoutStatus {
     pub recovery_seconds: u32,
 }
 
+/// Where the TPM is.
+#[derive(Debug, Clone)]
+pub enum TpmSource {
+    /// A TPM device, normally `/dev/tpmrm0`. Only root and the group of the
+    /// device can reach it.
+    Device(String),
+    /// The `swtpm` simulator on localhost, with its control channel at the
+    /// next port. For tests only: any local program can talk to it, copy its
+    /// secrets and take its place.
+    InsecureSwtpm(u16),
+}
+
 pub struct Engine {
     ctx: Context,
+    params: Params,
 }
 
 impl Engine {
-    /// Connects to `swtpm` on localhost. Its control channel must be `port + 1`.
-    pub fn connect_swtpm(port: u16) -> Result<Self> {
-        let tcti = TctiNameConf::from_str(&format!("swtpm:host=127.0.0.1,port={port}"))?;
-        Ok(Engine { ctx: Context::new(tcti)? })
+    /// `params` is the cost of stretching new PINs.
+    pub fn connect(source: &TpmSource, params: Params) -> Result<Self> {
+        let tcti = match source {
+            TpmSource::Device(path) => format!("device:{path}"),
+            TpmSource::InsecureSwtpm(port) => format!("swtpm:host=127.0.0.1,port={port}"),
+        };
+        Ok(Engine { ctx: Context::new(TctiNameConf::from_str(&tcti)?)?, params })
     }
 
-    /// Creates a signing key whose auth value is the PIN.
-    pub fn enroll(&mut self, pin: &Pin) -> Result<KeyBlob> {
-        let auth = Auth::try_from(pin.as_bytes())?;
-        self.with_parent(None, |ctx, parent, parent_public| {
+    /// Creates a signing key for the user `uid` whose auth value is the
+    /// stretched PIN. `old` is the key it replaces: the new PIN is sent only to
+    /// the TPM that holds the old one.
+    pub fn enroll(&mut self, uid: u32, pin: &Pin, old: Option<&KeyBlob>) -> Result<KeyBlob> {
+        let kdf = self.new_kdf()?;
+        let auth = auth(uid, pin, &kdf)?;
+        self.with_parent(old.map(|o| o.parent.as_slice()), |ctx, parent, parent_public| {
             let public = create_unrestricted_signing_ecc_public(
                 EccScheme::EcDsa(HashScheme::new(HashingAlgorithm::Sha256)),
                 EccCurve::NistP256,
@@ -53,8 +76,34 @@ impl Engine {
                 parent: parent_public.to_vec(),
                 public: key.out_public.marshall()?,
                 private: key.out_private.value().to_vec(),
+                kdf,
             })
         })
+    }
+
+    /// Gives the same key a new PIN. The TPM itself checks the old one.
+    pub fn change_pin(&mut self, uid: u32, blob: &KeyBlob, old: &Pin, new: &Pin) -> Result<KeyBlob> {
+        let kdf = self.new_kdf()?;
+        let (old, new_auth) = (auth(uid, old, &blob.kdf)?, auth(uid, new, &kdf)?);
+        let (public, private) = blob.key()?;
+        let private = self.with_parent(Some(&blob.parent), |ctx, parent, _| {
+            let key = ctx.load(parent, private, public)?;
+            let result = ctx
+                .tr_set_auth(key.into(), old)
+                .and_then(|()| ctx.object_change_auth(key.into(), parent.into(), new_auth));
+            let flushed = ctx.flush_context(key.into());
+            let private = result?;
+            flushed?;
+            Ok(private)
+        })?;
+        let changed = KeyBlob { private: private.value().to_vec(), kdf, ..blob.clone() };
+        // Do not replace a working key by one that nobody has seen working.
+        self.verify(uid, &changed, new)?;
+        Ok(changed)
+    }
+
+    fn new_kdf(&self) -> Result<Kdf> {
+        Ok(Kdf { salt: random()?, params: self.params })
     }
 
     /// Succeeds only if the TPM signs a fresh random challenge with this PIN.
@@ -62,15 +111,11 @@ impl Engine {
     /// Nothing the TPM merely claims is trusted: whoever sits between us and
     /// it, or in its place, could claim anything. We choose the challenge and
     /// check the signature against the enrolled key ourselves.
-    pub fn verify(&mut self, blob: &KeyBlob, pin: &Pin) -> Result<()> {
-        let auth = Auth::try_from(pin.as_bytes())?;
-        let public = Public::unmarshall(&blob.public).map_err(|_| Error::BadKeyFile)?;
-        let private = Private::try_from(blob.private.as_slice()).map_err(|_| Error::BadKeyFile)?;
+    pub fn verify(&mut self, uid: u32, blob: &KeyBlob, pin: &Pin) -> Result<()> {
+        let (public, private) = blob.key()?;
+        let auth = auth(uid, pin, &blob.kdf)?;
         let enrolled = verifying_key(&public).ok_or(Error::BadKeyFile)?;
-        let mut challenge = [0; 32];
-        let filled = rustix::rand::getrandom(&mut challenge, rustix::rand::GetRandomFlags::empty())
-            .map_err(std::io::Error::from)?;
-        assert_eq!(filled, challenge.len());
+        let challenge: [u8; 32] = random()?;
 
         let signature = self.with_parent(Some(&blob.parent), |ctx, parent, _| {
             let key = ctx.load(parent, private, public)?;
@@ -131,6 +176,29 @@ impl Engine {
         flushed?;
         Ok(value)
     }
+}
+
+impl KeyBlob {
+    fn key(&self) -> Result<(Public, Private)> {
+        let public = Public::unmarshall(&self.public).map_err(|_| Error::BadKeyFile)?;
+        let private = Private::try_from(self.private.as_slice()).map_err(|_| Error::BadKeyFile)?;
+        Ok((public, private))
+    }
+}
+
+fn auth(uid: u32, pin: &Pin, kdf: &Kdf) -> Result<Auth> {
+    let stretched = pinkdf::stretch(pin.as_bytes(), &kdf.salt, &kdf.params, uid)
+        .map_err(|e| std::io::Error::other(format!("cannot stretch the PIN: {e:?}")))?;
+    Ok(Auth::try_from(stretched.as_bytes().as_slice())?)
+}
+
+/// `N` is at most 256, for which the kernel never returns less.
+fn random<const N: usize>() -> Result<[u8; N]> {
+    let mut out = [0; N];
+    let filled = rustix::rand::getrandom(&mut out, rustix::rand::GetRandomFlags::empty())
+        .map_err(std::io::Error::from)?;
+    assert_eq!(filled, N);
+    Ok(out)
 }
 
 fn with_session<T>(

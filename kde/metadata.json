@@ -1,0 +1,10 @@
+{
+    "KPackageStructure": "Plasma/Shell",
+    "KPlugin": {
+        "Description": "Plasma's own lock screen with a PIN box",
+        "Id": "org.linux_pin_tpm.lockscreen",
+        "License": "MIT OR Apache-2.0",
+        "Name": "Linux PIN TPM lock screen"
+    },
+    "X-Plasma-APIVersion": "2"
+}

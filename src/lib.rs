@@ -2,7 +2,7 @@
 //!
 //! The PIN is the auth value of a signing key that never leaves the TPM. The
 //! TPM itself decides whether the PIN is right, and its dictionary attack
-//! protection limits guessing. Only the `swtpm` simulator is supported so far.
+//! protection limits guessing.
 //!
 //! [`Service`] adds who may do what and a per-user attempt limit; [`daemon`]
 //! exposes it on a Unix socket and [`client`] talks to it.
@@ -10,11 +10,13 @@
 mod blob;
 pub mod daemon;
 mod engine;
+pub mod pinkdf;
+mod pinlock;
 mod service;
 mod store;
 
 pub use blob::KeyBlob;
-pub use engine::{Engine, LockoutStatus};
+pub use engine::{Engine, LockoutStatus, TpmSource};
 pub use linux_pin_tpm_proto::{Op, Pin, Reply, Request, Status, client};
 pub use service::{MAX_FAILURES, Service};
 

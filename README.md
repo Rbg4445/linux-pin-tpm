@@ -1,8 +1,8 @@
 # linux-pin-tpm
 
 TPM 2.0 destekli PIN doğrulama servisi ve PAM modülü. **Deneysel sürümdür:
-yedek şifre girişini kapatmayın.** v0.3 yalnızca `swtpm` simülatörüne bağlanır;
-simülatör koruma sağlamadığı için gerçek girişte kullanmayın.
+yedek şifre girişini kapatmayın.** Gerçek bir TPM çipinde, gerçek `sudo`'da ve
+gerçek kilit ekranında henüz denenmedi.
 
 ## Nasıl çalışır?
 
@@ -10,12 +10,14 @@ simülatör koruma sağlamadığı için gerçek girişte kullanmayın.
      (istemci)                      ├─ çağıran kim? (çekirdekten)      └─ imza anahtarı
                                     └─ kaç hakkı kaldı?                   (auth = PIN)
 
-- PIN diske yazılmaz. Doğru PIN ile TPM rastgele bir veriyi imzalar, servis
+- PIN diske yazılmaz ve TPM'e olduğu gibi gitmez, önce Argon2id ile
+  güçlendirilir. Doğru PIN ile TPM rastgele bir veriyi imzalar, servis
   imzayı kendisi kontrol eder.
 - `123456` gibi kolay PIN'ler kabul edilmez.
 - Herkes yalnızca kendi PIN'ini deneyebilir. İlk PIN'i `root` tanımlar,
   değiştirmek için eski PIN gerekir.
-- Art arda 5 yanlış PIN'den sonra kullanıcı engellenir, engeli `root` kaldırır.
+- Art arda 5 yanlış PIN'den sonra kullanıcı 5 dakika engellenir. Her yeni engel iki
+  kat uzar; süre dolmadan yalnızca `root` kaldırabilir.
 - TPM'in deneme sayacı LUKS veya BitLocker PIN'leriyle ortaktır. Servis bu
   yüzden TPM haklarının son çeyreğini hiç kullanmaz.
 - PAM modülü yalnızca bilgisayarın başında açık oturumu olan kullanıcıya PIN
@@ -39,10 +41,12 @@ Elle denemek için:
       --ctrl type=tcp,port=2322,bindaddr=127.0.0.1 &
     cargo build
     export TSS2_LOG=all+none
-    target/debug/linux-pin-tpmd --socket /tmp/lpt.sock --state /tmp/lpt &
+    target/debug/linux-pin-tpmd --insecure-swtpm 2321 --socket /tmp/lpt.sock --state /tmp/lpt &
     sudo target/debug/linux-pin-tpm set-pin --uid $(id -u) --socket /tmp/lpt.sock
     target/debug/linux-pin-tpm verify --socket /tmp/lpt.sock
     target/debug/linux-pin-tpm status --socket /tmp/lpt.sock
+
+Gerçek TPM için servis `/dev/tpmrm0` aygıtını kullanır.
 
 `dist/linux-pin-tpmd.service` kısıtlı bir systemd birimidir; programları
 `/usr/local/bin` altında bekler. PAM için: [dist/pam-sudo.example](dist/pam-sudo.example).
@@ -52,12 +56,24 @@ Güvenlik varsayımları ve korunmayan durumlar: [SECURITY.md](SECURITY.md).
 ## Bilinen sınırlar
 
 - `swtpm` varsayılan olarak yalnızca 3 deneme verir; servis 2 hatadan sonra durur.
-- `root` her PIN'i değiştirebilir ve engeli kaldırabilir.
-- Kilit ekranında şifreyle girmek PIN engelini kaldırmaz; `sudo`'da şifreyle
-  girmek kaldırır.
+- `root` her PIN'i değiştirebilir, silebilir ve engeli kaldırabilir.
+- 6-12 haneli ve yalnızca rakamdan oluşan bir şifre PIN sayılır; önce boş geçin.
+
+## KDE kilit ekranı
+
+`kde/` klasörü, Plasma'nın kendi kilit ekranına PIN kutusu ekler. KDE'nin
+dosyalarını kopyalamaz veya değiştirmez. Şimdilik yalnızca sahte girişle
+denendi; kurulumu henüz yok. Deneme: `kde/test/run.sh` (pencere açmaz).
 
 ## Yol haritası
 
-Kilit ekranında PIN kutusu, gerçek TPM desteği, açılışta PIN, passkey.
+PIN kutusunu gerçek kilit ekranında denemek, kurulum paketi, açılışta PIN, passkey.
 
-Lisans: MIT veya Apache-2.0
+## Lisans
+
+MIT veya Apache-2.0. Şu dosyalar [Linux Hello](https://github.com/LinuxHello/linux-hello)
+projesinden alınıp değiştirildi ve LGPL-3.0-or-later lisanslıdır:
+`src/pinkdf.rs`, `src/pinlock.rs`. Servis ve komut satırı programı bunları
+içerdiği için derlenmiş halleri LGPL koşullarına da tabidir
+([LICENSE-LGPL](LICENSE-LGPL), [LICENSE-GPL](LICENSE-GPL)). PAM modülü bu
+dosyaları içermez.

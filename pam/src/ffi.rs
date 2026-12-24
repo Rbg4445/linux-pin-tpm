@@ -13,7 +13,6 @@ pub const PAM_IGNORE: c_int = 25;
 pub const PAM_RHOST: c_int = 4;
 pub const PAM_AUTHTOK: c_int = 6;
 pub const PAM_RUSER: c_int = 8;
-pub const PAM_DELETE_CRED: c_int = 4;
 const PAM_PROMPT_ECHO_OFF: c_int = 1;
 const PAM_ERROR_MSG: c_int = 3;
 

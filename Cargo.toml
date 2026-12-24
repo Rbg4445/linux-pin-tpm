@@ -2,7 +2,7 @@
 members = ["proto", "pam"]
 
 [workspace.package]
-version = "0.3.0"
+version = "0.4.0"
 edition = "2024"
 rust-version = "1.85"
 license = "MIT OR Apache-2.0"
@@ -13,9 +13,11 @@ description = "Experimental TPM 2.0 backed PIN verifier for Linux"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
-license.workspace = true
+# src/pinkdf.rs and src/pinlock.rs come from Linux Hello, see README.md.
+license = "(MIT OR Apache-2.0) AND LGPL-3.0-or-later"
 
 [dependencies]
+argon2 = { version = "0.5", default-features = false, features = ["alloc", "zeroize"] }
 linux-pin-tpm-proto = { path = "proto" }
 p256 = { version = "0.13", default-features = false, features = ["ecdsa"] }
 rpassword = "7"
@@ -28,8 +30,10 @@ zeroize = "1"
 [profile.dev]
 debug = "line-tables-only"
 
-# Unoptimized elliptic curve math takes tens of milliseconds per signature.
+# Unoptimized, these take from tens of milliseconds to seconds per PIN.
 [profile.dev.package]
+argon2.opt-level = 3
+blake2.opt-level = 3
 crypto-bigint.opt-level = 2
 elliptic-curve.opt-level = 2
 p256.opt-level = 2

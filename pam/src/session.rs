@@ -11,10 +11,12 @@ unsafe extern "C" {
 }
 
 /// True if the user has a session on this machine's screen right now, and this
-/// process is not part of a remote one. Unknown counts as remote.
+/// process is not known to be part of a remote one.
 ///
-/// This stops a stolen SSH login from trying PINs. It is no barrier against
-/// code that already runs in the user's local session.
+/// This decides where a PIN is offered; it is no security boundary. Someone
+/// logged in as the user over SSH can start a program outside their session
+/// (`systemd-run --user`) or ask the daemon directly. A process without a session
+/// has to be accepted, since desktop programs run like that.
 pub fn is_local(uid: u32) -> bool {
     let mut own = null_mut();
     if unsafe { sd_pid_get_session(0, &mut own) } >= 0 && !own.is_null() {

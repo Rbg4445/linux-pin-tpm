@@ -12,8 +12,8 @@ use libc::{c_char, c_int};
 use linux_pin_tpm_proto::{Op, Pin, Request, Status, client};
 use std::{ffi::CStr, panic, path::PathBuf, time::Duration};
 
-/// Shows that authentication really ran in this PAM transaction.
-const ASKED: &CStr = c"linux_pin_tpm_asked";
+/// Set once this module has let the user in.
+const GRANTED: &CStr = c"linux_pin_tpm_granted";
 
 /// # Safety
 /// Called by libpam with a valid handle and `argc` valid arguments.
@@ -32,37 +32,29 @@ pub unsafe extern "C" fn pam_sm_authenticate(
     .unwrap_or(ffi::PAM_IGNORE)
 }
 
-/// Applications call this after authentication succeeded, by any module.
+/// There is nothing to set up. Failed attempts are deliberately not cleared
+/// after a login with the password: sudo has changed `PAM_USER` to the target
+/// user by the time it calls this, so that would clear someone else's.
 ///
 /// # Safety
 /// See [`pam_sm_authenticate`].
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn pam_sm_setcred(
     pamh: *mut PamHandle,
-    flags: c_int,
-    argc: c_int,
-    argv: *const *const c_char,
+    _flags: c_int,
+    _argc: c_int,
+    _argv: *const *const c_char,
 ) -> c_int {
-    let _ = panic::catch_unwind(|| {
-        let pam = unsafe { Pam::new(pamh) };
-        // Without ASKED, `sudo` with NOPASSWD would clear the counter for
-        // someone who has proved nothing.
-        if flags & ffi::PAM_DELETE_CRED == 0 && pam.has_flag(ASKED) {
-            if let Some((_, uid)) = pam.user() {
-                // The daemon allows this to root only. A lock screen runs as
-                // the user, so there the counter stays.
-                let _ = ask(&socket(unsafe { ffi::args(argc, argv) }), Op::Reset, uid, None, 2);
-            }
-        }
-    });
-    ffi::PAM_SUCCESS
+    // With `sufficient`, success ends the stack. Do that only if we also ended
+    // it before; otherwise the other modules must get their turn.
+    let granted = panic::catch_unwind(|| unsafe { Pam::new(pamh) }.has_flag(GRANTED));
+    if granted.unwrap_or(false) { ffi::PAM_SUCCESS } else { ffi::PAM_IGNORE }
 }
 
 fn authenticate(pam: &Pam, socket: PathBuf) -> c_int {
     let Some((name, uid)) = pam.user() else {
         return ffi::PAM_IGNORE;
     };
-    pam.set_flag(ASKED);
     if !may_use_pin(pam, &name, uid) {
         return ffi::PAM_IGNORE;
     }
@@ -91,6 +83,7 @@ fn authenticate(pam: &Pam, socket: PathBuf) -> c_int {
     };
     match ask(&socket, Op::Verify, uid, Some(pin), 5) {
         Some((Status::Ok, _)) => {
+            pam.set_flag(GRANTED);
             pam.log(libc::LOG_NOTICE, c"PIN accepted");
             ffi::PAM_SUCCESS
         }
@@ -114,10 +107,14 @@ fn authenticate(pam: &Pam, socket: PathBuf) -> c_int {
 /// A PIN is short, so it only counts for the account's owner at this machine.
 fn may_use_pin(pam: &Pam, name: &CStr, uid: u32) -> bool {
     let caller = unsafe { libc::getuid() };
+    // `su alice` or `sudo` by bob must not reach alice's PIN. Programs that run
+    // as root have to say who is asking; sudo does.
+    let asking = pam.item(ffi::PAM_RUSER).filter(|r| !r.is_empty());
     uid != 0
-        // `su alice` by bob must not reach alice's PIN.
-        && (caller == 0 || caller == uid)
-        && pam.item(ffi::PAM_RUSER).is_none_or(|r| r.is_empty() || r.as_c_str() == name)
+        && match asking {
+            Some(asking) => asking.as_c_str() == name && (caller == 0 || caller == uid),
+            None => caller == uid,
+        }
         && pam.item(ffi::PAM_RHOST).is_none_or(|h| h.is_empty())
         && session::is_local(uid)
 }

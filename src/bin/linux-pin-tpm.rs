@@ -2,12 +2,13 @@ use linux_pin_tpm::{Op, Pin, Reply, Request, Status, client};
 use std::{error::Error, io, process::ExitCode, time::Duration};
 
 const USAGE: &str = "\
-usage: linux-pin-tpm <set-pin|verify|status|reset> [--uid UID] [--stdin] [--socket PATH]
+usage: linux-pin-tpm <set-pin|verify|status|reset|remove> [--uid UID] [--stdin] [--socket PATH]
 
   set-pin  set or change the PIN (the first time, and for others, as root)
   verify   check the PIN
   status   show whether a PIN is set and how many attempts are left
   reset    allow attempts again after too many wrong PINs (root)
+  remove   delete the PIN (root)
 
 --uid    act on this account instead of the caller's (root)
 --socket daemon to talk to, for testing
@@ -26,6 +27,7 @@ fn main() -> ExitCode {
             "verify" if op.is_none() => op.replace(Op::Verify).is_none(),
             "status" if op.is_none() => op.replace(Op::Status).is_none(),
             "reset" if op.is_none() => op.replace(Op::Reset).is_none(),
+            "remove" if op.is_none() => op.replace(Op::Remove).is_none(),
             "--stdin" => {
                 stdin = true;
                 true
@@ -99,13 +101,17 @@ fn report(op: Op, reply: Reply) -> ExitCode {
         (Status::Ok, Op::SetPin) => (0, "PIN set".into()),
         (Status::Ok, Op::Status) => (0, format!("PIN is set, {left} attempts left")),
         (Status::Ok, Op::Reset) => (0, "failed attempts cleared".into()),
+        (Status::Ok, Op::Remove) => (0, "PIN removed".into()),
         (Status::WrongPin, _) => (1, format!("wrong PIN, {left} attempts left")),
-        (Status::Blocked, _) => (2, "too many wrong PINs; use your password, then reset as root".into()),
+        (Status::Blocked, _) => (2, "too many wrong PINs; use your password for now".into()),
         (Status::TpmLocked, _) => (2, "the TPM allows no more attempts for now; use your password".into()),
         (Status::NotEnrolled, _) => (3, "no PIN is set".into()),
         (Status::Denied, _) => (3, "not allowed; run as root".into()),
         (Status::Invalid, _) => (3, "invalid request".into()),
         (Status::WeakPin, _) => (3, "that PIN is too easy to guess".into()),
+        (Status::WrongTpm, _) => {
+            (3, "this is not the TPM the PIN was set on; as root, remove the PIN and set it again".into())
+        }
         (Status::Failed, _) => (3, "the daemon hit an error; see its log".into()),
     };
     if code == 0 { println!("{text}") } else { eprintln!("{text}") }

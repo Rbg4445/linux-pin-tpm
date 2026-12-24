@@ -1,42 +1,49 @@
-use crate::{Engine, Error, KeyBlob, Op, Pin, Reply, Request, Result, Status, store::Store};
-use std::path::PathBuf;
+use crate::{
+    Engine, Error, KeyBlob, Op, Pin, Reply, Request, Result, Status, TpmSource,
+    pinkdf::Params,
+    pinlock::{PinLock, PinLockError},
+    store::Store,
+};
+use std::{path::PathBuf, time::SystemTime};
 
-/// Consecutive wrong PINs a user gets before only root can unblock them.
-///
-/// There is no timed unblocking: the normal password keeps working, and
-/// software running as the user must not get to guess forever.
+/// Wrong PINs in a row that block a user.
 pub const MAX_FAILURES: u8 = 5;
+/// The first block. Each further one is twice as long, until the right PIN.
+const FIRST_BLOCK_SECS: u64 = 5 * 60;
+const LONGEST_BLOCK_SECS: u64 = 24 * 60 * 60;
 
 pub struct Service {
     store: Store,
-    swtpm_port: u16,
+    tpm: TpmSource,
+    params: Params,
 }
 
 impl Service {
-    pub fn new(state_dir: PathBuf, swtpm_port: u16) -> Result<Self> {
-        Ok(Service { store: Store::open(state_dir)?, swtpm_port })
+    /// `params` is the cost of stretching new PINs.
+    pub fn new(state_dir: PathBuf, tpm: TpmSource, params: Params) -> Result<Self> {
+        Ok(Service { store: Store::open(state_dir)?, tpm, params })
     }
 
     /// `caller` must come from the kernel, not from the request.
     pub fn handle(&mut self, caller: u32, req: &Request) -> Reply {
         let status = self.run(caller, req).unwrap_or_else(|e| {
             eprintln!("request {:?} for uid {} failed: {e}", req.op, req.uid);
-            Status::Failed
+            match e {
+                Error::WrongTpm => Status::WrongTpm,
+                _ => Status::Failed,
+            }
         });
         let attempts_left = match status {
             // Nothing about an account is revealed to other users.
             Status::Denied => 0,
-            _ => self
-                .store
-                .failures(req.uid)
-                .map_or(0, |n| MAX_FAILURES.saturating_sub(n)),
+            _ => self.attempts_left(req.uid).unwrap_or(0),
         };
         Reply { status, attempts_left }
     }
 
     fn run(&mut self, caller: u32, req: &Request) -> Result<Status> {
         let root = caller == 0;
-        if !root && (caller != req.uid || req.op == Op::Reset) {
+        if !root && (caller != req.uid || matches!(req.op, Op::Reset | Op::Remove)) {
             return Ok(Status::Denied);
         }
         match req.op {
@@ -47,23 +54,35 @@ impl Service {
                 if new_pin.is_weak() {
                     return Ok(Status::WeakPin);
                 }
-                if !root {
+                // A key that cannot be read cannot tell which TPM to trust with
+                // the new PIN. Root must remove it first, for root's PINs too.
+                let old = self.store.key(req.uid)?;
+                let key = if root {
+                    self.engine()?.enroll(req.uid, new_pin, old.as_ref())?
+                } else {
                     // The first PIN needs root, which means the real password.
-                    let Some(key) = self.store.key(req.uid)? else {
+                    let Some(old) = old else {
                         return Ok(Status::Denied);
                     };
-                    let status = self.check(req.uid, &key, req.pin.as_ref())?;
+                    let Some(pin) = &req.pin else {
+                        return Ok(Status::Invalid);
+                    };
+                    let status = self.check(req.uid, &old, Some(pin))?;
                     if status != Status::Ok {
                         return Ok(status);
                     }
-                }
-                let key = self.engine()?.enroll(new_pin)?;
+                    self.engine()?.change_pin(req.uid, &old, pin, new_pin)?
+                };
                 self.store.set_key(req.uid, &key)?;
-                self.store.set_failures(req.uid, 0)?;
+                self.store.set_record(req.uid, None)?;
                 Ok(Status::Ok)
             }
             Op::Reset => {
-                self.store.set_failures(req.uid, 0)?;
+                self.store.set_record(req.uid, None)?;
+                Ok(Status::Ok)
+            }
+            Op::Remove => {
+                self.store.remove(req.uid)?;
                 Ok(Status::Ok)
             }
             Op::Verify => match self.store.key(req.uid)? {
@@ -72,7 +91,7 @@ impl Service {
             },
             Op::Status => Ok(match self.store.key(req.uid)? {
                 None => Status::NotEnrolled,
-                Some(_) if self.store.failures(req.uid)? >= MAX_FAILURES => Status::Blocked,
+                Some(_) if self.lock(req.uid)?.check(req.uid, now()?).is_err() => Status::Blocked,
                 Some(_) => Status::Ok,
             }),
         }
@@ -82,39 +101,67 @@ impl Service {
         let Some(pin) = pin else {
             return Ok(Status::Invalid);
         };
-        let failures = self.store.failures(uid)?;
-        if failures >= MAX_FAILURES {
-            return Ok(Status::Blocked);
+        let mut lock = self.lock(uid)?;
+        match lock.reserve(uid, now()?) {
+            Ok(()) => {}
+            Err(PinLockError::BadRecords) => return Err(Error::BadKeyFile),
+            Err(PinLockError::Locked { .. } | PinLockError::Busy) => return Ok(Status::Blocked),
         }
         let mut engine = self.engine()?;
-        // The TPM's counter is shared with disk encryption PINs, for example.
-        // Keep the last quarter of its attempts out of reach.
+        // The TPM's counter is shared by all users and with disk encryption
+        // PINs, for example. Keep the last quarter of its attempts out of reach.
         let tpm = engine.lockout_status()?;
         let reserve = (tpm.max_attempts / 4).max(1);
         if tpm.failed_attempts >= tpm.max_attempts.saturating_sub(reserve) {
             return Ok(Status::TpmLocked);
         }
         // Counted first, so killing the daemon midway is not a free guess.
-        self.store.set_failures(uid, failures + 1)?;
-        match engine.verify(key, pin) {
-            Ok(()) => {
-                self.store.set_failures(uid, 0)?;
-                Ok(Status::Ok)
+        self.save(uid, &lock)?;
+        let result = engine.verify(uid, key, pin);
+        match &result {
+            Ok(()) => lock.record_pin_success(uid),
+            Err(Error::WrongPin) => {
+                lock.settle_failed(uid, now()?);
             }
-            Err(Error::WrongPin) => Ok(Status::WrongPin),
-            Err(e) => {
-                // The TPM did not judge the PIN.
-                self.store.set_failures(uid, failures)?;
-                match e {
-                    Error::LockedOut => Ok(Status::TpmLocked),
-                    e => Err(e),
-                }
-            }
+            // The TPM did not judge the PIN.
+            Err(_) => lock.give_back(uid),
         }
+        self.save(uid, &lock)?;
+        match result {
+            Ok(()) => Ok(Status::Ok),
+            Err(Error::WrongPin) => Ok(Status::WrongPin),
+            Err(Error::LockedOut) => Ok(Status::TpmLocked),
+            Err(e) => Err(e),
+        }
+    }
+
+    fn attempts_left(&self, uid: u32) -> Result<u8> {
+        let lock = self.lock(uid)?;
+        if lock.check(uid, now()?).is_err() {
+            return Ok(0);
+        }
+        let used = lock.records().first().map_or(0, |r| r.failures);
+        Ok(u32::from(MAX_FAILURES).saturating_sub(used).try_into().unwrap_or(0))
+    }
+
+    /// Only this user's attempts; they are read anew for every request.
+    fn lock(&self, uid: u32) -> Result<PinLock> {
+        let record = self.store.record(uid)?.into_iter().collect();
+        PinLock::restore(MAX_FAILURES.into(), FIRST_BLOCK_SECS, LONGEST_BLOCK_SECS, now()?, record)
+            .map_err(|_| Error::BadKeyFile)
+    }
+
+    fn save(&self, uid: u32, lock: &PinLock) -> Result<()> {
+        self.store.set_record(uid, lock.records().first())
     }
 
     /// Connects per request, so a restarted TPM needs no special handling.
     fn engine(&self) -> Result<Engine> {
-        Engine::connect_swtpm(self.swtpm_port)
+        Engine::connect(&self.tpm, self.params)
     }
+}
+
+/// Wall clock time, because blocks must outlast a reboot. Only root can set it.
+fn now() -> Result<u64> {
+    Ok(SystemTime::UNIX_EPOCH.elapsed().map_err(std::io::Error::other)?.as_secs())
 }

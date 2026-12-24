@@ -3,7 +3,7 @@
 mod common;
 
 use common::{Swtpm, pin};
-use linux_pin_tpm::{MAX_FAILURES, Op, Request, Service, Status, client};
+use linux_pin_tpm::{MAX_FAILURES, Op, Request, Service, Status, client, pinkdf::Params};
 use std::{
     fs,
     io::{Read, Write},
@@ -33,8 +33,12 @@ fn enroll(service: &mut Service, uid: u32, p: &str) {
 fn start(max_tries: u32) -> (Swtpm, Service) {
     let tpm = Swtpm::start();
     tpm.dictionary_lockout(&["-s", "-n", &max_tries.to_string(), "-t", "1000", "-l", "1000"]);
-    let service = Service::new(state(&tpm), tpm.port).unwrap();
+    let service = service(&tpm).unwrap();
     (tpm, service)
+}
+
+fn service(tpm: &Swtpm) -> linux_pin_tpm::Result<Service> {
+    Service::new(state(tpm), tpm.source(), Params::MINIMUM)
 }
 
 fn state(tpm: &Swtpm) -> PathBuf {
@@ -49,11 +53,13 @@ fn users_cannot_act_for_others_or_enroll_themselves() {
     assert_eq!(verify(&mut s, ALICE, "493817"), Status::NotEnrolled);
     enroll(&mut s, ALICE, "493817");
 
-    for op in [Op::Verify, Op::SetPin, Op::Status, Op::Reset] {
+    for op in [Op::Verify, Op::SetPin, Op::Status, Op::Reset, Op::Remove] {
         let reply = s.handle(BOB, &request(op, ALICE, Some("493817"), Some("580264")));
         assert_eq!((reply.status, reply.attempts_left), (Status::Denied, 0), "{op:?}");
     }
-    assert_eq!(s.handle(ALICE, &request(Op::Reset, ALICE, None, None)).status, Status::Denied);
+    for op in [Op::Reset, Op::Remove] {
+        assert_eq!(s.handle(ALICE, &request(op, ALICE, None, None)).status, Status::Denied);
+    }
     assert_eq!(verify(&mut s, ALICE, "493817"), Status::Ok);
 }
 
@@ -79,7 +85,7 @@ fn weak_pins_are_refused_even_from_root() {
 }
 
 #[test]
-fn user_is_blocked_before_the_tpm_and_only_root_unblocks() {
+fn user_is_blocked_before_the_tpm_and_root_can_unblock() {
     let (tpm, mut s) = start(32);
     enroll(&mut s, ALICE, "493817");
     enroll(&mut s, BOB, "716093");
@@ -88,7 +94,7 @@ fn user_is_blocked_before_the_tpm_and_only_root_unblocks() {
         assert_eq!((reply.status, reply.attempts_left), (Status::WrongPin, left));
     }
     // Survives a restart of the service.
-    let mut s = Service::new(state(&tpm), tpm.port).unwrap();
+    let mut s = service(&tpm).unwrap();
     for _ in 0..3 {
         assert_eq!(verify(&mut s, ALICE, "493817"), Status::Blocked);
     }
@@ -117,20 +123,64 @@ fn last_tpm_attempts_are_never_used() {
 fn damaged_or_exposed_state_fails_closed() {
     let (tpm, mut s) = start(32);
     enroll(&mut s, ALICE, "493817");
+    assert_eq!(verify(&mut s, ALICE, "000000"), Status::WrongPin);
     let fails = state(&tpm).join("1000.fails");
     assert_eq!(fs::metadata(&fails).unwrap().permissions().mode() & 0o777, 0o600);
     for junk in [&b""[..], b"00"] {
         fs::write(&fails, junk).unwrap();
         assert_eq!(verify(&mut s, ALICE, "493817"), Status::Failed);
     }
-    // Root can repair both files by setting a new PIN.
+    // A damaged key does not say which TPM to trust, so root must remove it.
     fs::write(state(&tpm).join("1000.pinkey"), b"").unwrap();
     assert_eq!(verify(&mut s, ALICE, "493817"), Status::Failed);
+    let again = request(Op::SetPin, ALICE, None, Some("580264"));
+    assert_eq!(s.handle(0, &again).status, Status::Failed);
+    assert_eq!(s.handle(0, &request(Op::Remove, ALICE, None, None)).status, Status::Ok);
     enroll(&mut s, ALICE, "580264");
     assert_eq!(verify(&mut s, ALICE, "580264"), Status::Ok);
 
     fs::set_permissions(state(&tpm), fs::Permissions::from_mode(0o755)).unwrap();
-    assert!(Service::new(state(&tpm), tpm.port).is_err());
+    assert!(service(&tpm).is_err());
+}
+
+#[test]
+fn a_block_ends_by_itself_and_the_next_one_is_longer() {
+    let (tpm, mut s) = start(200);
+    enroll(&mut s, ALICE, "493817");
+    let file = state(&tpm).join("1000.fails");
+    let until = || u64::from_be_bytes(fs::read(&file).unwrap()[8..].try_into().unwrap());
+    let now = || std::time::SystemTime::UNIX_EPOCH.elapsed().unwrap().as_secs();
+    for minutes in [5, 10, 20] {
+        for _ in 0..MAX_FAILURES {
+            assert_eq!(verify(&mut s, ALICE, "000000"), Status::WrongPin);
+        }
+        assert_eq!(verify(&mut s, ALICE, "493817"), Status::Blocked);
+        assert_eq!(s.handle(ALICE, &request(Op::Status, ALICE, None, None)).status, Status::Blocked);
+        assert!((minutes * 60 - 5..=minutes * 60).contains(&(until() - now())), "{minutes}");
+        // Let the time pass.
+        let mut record = fs::read(&file).unwrap();
+        record[8..].copy_from_slice(&(now() - 1).to_be_bytes());
+        fs::write(&file, record).unwrap();
+        assert_eq!(s.handle(ALICE, &request(Op::Status, ALICE, None, None)).status, Status::Ok);
+    }
+    assert_eq!(verify(&mut s, ALICE, "493817"), Status::Ok);
+    assert!(!file.exists());
+}
+
+#[test]
+fn another_tpm_gets_no_pin_until_root_removes_the_old_one() {
+    let (tpm, mut s) = start(32);
+    enroll(&mut s, ALICE, "493817");
+    let other = Swtpm::start();
+    let mut s = Service::new(state(&tpm), other.source(), Params::MINIMUM).unwrap();
+    let set = request(Op::SetPin, ALICE, None, Some("580264"));
+    assert_eq!(s.handle(0, &set).status, Status::WrongTpm);
+    assert_eq!(verify(&mut s, ALICE, "493817"), Status::WrongTpm);
+
+    assert_eq!(s.handle(0, &request(Op::Remove, ALICE, None, None)).status, Status::Ok);
+    assert_eq!(verify(&mut s, ALICE, "493817"), Status::NotEnrolled);
+    assert_eq!(s.handle(0, &set).status, Status::Ok);
+    assert_eq!(verify(&mut s, ALICE, "580264"), Status::Ok);
 }
 
 struct Daemon {
@@ -144,7 +194,7 @@ impl Daemon {
         let child = Command::new(env!("CARGO_BIN_EXE_linux-pin-tpmd"))
             .args(["--socket".as_ref(), socket.as_os_str()])
             .args(["--state".as_ref(), state(tpm).as_os_str()])
-            .args(["--swtpm-port", &tpm.port.to_string(), "--stuck-after", "4"])
+            .args(["--insecure-swtpm", &tpm.port.to_string(), "--stuck-after", "4"])
             .spawn()
             .unwrap();
         let deadline = Instant::now() + Duration::from_secs(5);
@@ -232,4 +282,24 @@ fn hung_tpm_times_out_and_stops_the_daemon() {
     // What systemd does next.
     let daemon = Daemon::start(&tpm);
     assert_eq!(daemon.verify(me, "493817").unwrap(), Status::Ok);
+}
+
+#[test]
+fn a_new_request_right_after_an_answer_is_not_refused() {
+    let me = my_uid();
+    let (tpm, _) = start(32);
+    let daemon = Daemon::start(&tpm);
+    // More callers than cores, so that the daemon's threads get delayed.
+    // Three at a time stay within the limit of four connections.
+    std::thread::scope(|scope| {
+        for _ in 0..3 {
+            scope.spawn(|| {
+                for n in 0..1000 {
+                    let req = request(Op::Status, me, None, None);
+                    let reply = client::call(&daemon.socket, &req, Duration::from_secs(2));
+                    assert!(reply.is_ok(), "request {n}: {reply:?}");
+                }
+            });
+        }
+    });
 }

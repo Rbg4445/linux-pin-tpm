@@ -1,0 +1,5 @@
+module org.kde.kscreenlocker
+singleton AuthenticatorModel 1.0 AuthenticatorModel.qml
+singleton LockscreenState 1.0 LockscreenState.qml
+ActiveScreenMonitor 1.0 ActiveScreenMonitor.qml
+Authenticator 1.0 Authenticator.qml

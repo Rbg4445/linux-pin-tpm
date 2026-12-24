@@ -1,6 +1,6 @@
 //! Per-user files: `<uid>.pinkey` and `<uid>.fails`.
 
-use crate::{Error, KeyBlob, Result};
+use crate::{Error, KeyBlob, Result, pinlock::Record};
 use std::{
     fs::{self, DirBuilder, File, OpenOptions},
     io::{self, Write},
@@ -40,20 +40,45 @@ impl Store {
         self.write(&format!("{uid}.pinkey"), &key.to_bytes(), true)
     }
 
-    /// An unreadable counter is an error, never zero.
-    pub fn failures(&self, uid: u32) -> Result<u8> {
-        match self.read(&format!("{uid}.fails"))?.as_deref() {
-            None => Ok(0),
-            Some([n]) => Ok(*n),
-            Some(_) => Err(Error::BadKeyFile),
-        }
+    /// An unreadable record is an error, never a clean one.
+    pub fn record(&self, uid: u32) -> Result<Option<Record>> {
+        let Some(data) = self.read(&format!("{uid}.fails"))? else {
+            return Ok(None);
+        };
+        let data: [u8; 16] = data.try_into().map_err(|_| Error::BadKeyFile)?;
+        let part = |i: usize| u32::from_be_bytes(std::array::from_fn(|b| data[i + b]));
+        Ok(Some(Record {
+            uid,
+            failures: part(0),
+            lockouts: part(4),
+            locked_until: u64::from(part(8)) << 32 | u64::from(part(12)),
+        }))
     }
 
     /// Not synced: on a busy disk that can take longer than a login may wait.
     /// The count still survives a crash of the daemon. After a power cut an
     /// older count may return, but the TPM's own counter is persistent.
-    pub fn set_failures(&self, uid: u32, n: u8) -> Result<()> {
-        self.write(&format!("{uid}.fails"), &[n], false)
+    pub fn set_record(&self, uid: u32, record: Option<&Record>) -> Result<()> {
+        let Some(r) = record else {
+            return self.delete(&format!("{uid}.fails"));
+        };
+        let mut data = [r.failures.to_be_bytes(), r.lockouts.to_be_bytes()].concat();
+        data.extend(r.locked_until.to_be_bytes());
+        self.write(&format!("{uid}.fails"), &data, false)
+    }
+
+    /// Forgets the user. The key goes first: without it the rest is harmless.
+    pub fn remove(&self, uid: u32) -> Result<()> {
+        self.delete(&format!("{uid}.pinkey"))?;
+        File::open(&self.dir)?.sync_all()?;
+        self.delete(&format!("{uid}.fails"))
+    }
+
+    fn delete(&self, name: &str) -> Result<()> {
+        match fs::remove_file(self.dir.join(name)) {
+            Err(e) if e.kind() != io::ErrorKind::NotFound => Err(e.into()),
+            _ => Ok(()),
+        }
     }
 
     fn read(&self, name: &str) -> Result<Option<Vec<u8>>> {

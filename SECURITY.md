@@ -43,7 +43,8 @@
   `pam_faillock` PIN'i durdurmaz. Hesabı kapatırken ayrıca
   `linux-pin-tpm remove --uid NUMARA` kullanın.
 - **Yarım kopyalanmış PAM modülü.** Kesik bir `.so` dosyası, onu yükleyen `sudo`'yu
-  çökertebilir. Modülü önce başka adla kopyalayıp sonra `mv` ile yerine koyun.
+  çökertebilir. `setup.sh` dosyayı önce başka adla yazar, sonra yerine koyar;
+  elle kopyalarken siz de öyle yapın.
 - **Silinip aynı numarayla açılan hesap.** Önce `linux-pin-tpm remove` ile PIN'i silin.
 
 ## Bilinen kütüphane uyarıları

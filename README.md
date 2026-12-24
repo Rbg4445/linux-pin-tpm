@@ -27,6 +27,19 @@ kapsayıcısında, sanal TPM ile denendi.
 - İstemci 5 saniyede yanıt alamazsa vazgeçer. Takılan servis kendini kapatır,
   systemd yeniden başlatır.
 
+## Kurulum
+
+Gerekenler: TPM 2.0, Rust 1.85, Arch/CachyOS'ta `tpm2-tss`. Depoyu indirip içinde:
+
+    ./setup.sh install       # derler, kurar, PIN sorar, KDE kilit ekranında açar
+    ./setup.sh enable sudo   # isterseniz sudo'da da
+    ./setup.sh status
+    ./setup.sh uninstall     # her şeyi geri alır, PIN'leri siler
+
+Güncellemek için `install`'ı yeniden çalıştırın. PIN kutusu bir sonraki oturum
+açışta görünür. Açılış ekranına, SSH'a ve `system-auth`'a dokunmaz; şifre her
+yerde çalışmaya devam eder.
+
 ## Deneme
 
 Debian: `swtpm tpm2-tools libtss2-dev cargo gcc pkg-config`
@@ -50,7 +63,7 @@ Elle denemek için:
 Gerçek TPM için servis `/dev/tpmrm0` aygıtını kullanır.
 
 `dist/linux-pin-tpmd.service` kısıtlı bir systemd birimidir; programları
-`/usr/local/bin` altında bekler. PAM için: [dist/pam-sudo.example](dist/pam-sudo.example).
+`/usr/local/bin` altında bekler.
 
 Güvenlik varsayımları ve korunmayan durumlar: [SECURITY.md](SECURITY.md).
 
@@ -64,12 +77,12 @@ Güvenlik varsayımları ve korunmayan durumlar: [SECURITY.md](SECURITY.md).
 
 `kde/` klasörü, Plasma'nın kendi kilit ekranına PIN kutusu ekler. KDE'nin
 dosyalarını kopyalamaz veya değiştirmez. Kutuda bir sorun çıkarsa Plasma'nın
-normal kilit ekranı kalır. Kurulumu henüz yok. Deneme: `kde/test/run.sh`
+normal kilit ekranı kalır. Deneme: `kde/test/run.sh`
 (sahte girişle, pencere açmaz).
 
 ## Yol haritası
 
-Gerçek TPM çipinde denemek, kurulum paketi, açılışta PIN, passkey.
+Gerçek TPM çipinde denemek, Arch paketi, açılışta PIN, passkey.
 
 ## Lisans
 

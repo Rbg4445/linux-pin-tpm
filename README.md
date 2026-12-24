@@ -1,5 +1,16 @@
 # linux-pin-tpm
 
+Linux'ta Windows Hello gibi PIN ile giriş: PIN'i bilgisayarındaki TPM 2.0 çipi
+doğrular, şifren yedekte kalır.
+
+![KDE kilit ekranında PIN kutusu](docs/kilit-ekrani.png)
+
+| PIN yazılırken | Yanlış PIN | 5 yanlıştan sonra |
+|---|---|---|
+| ![Kutuda dört nokta](docs/pin-yaziliyor.png) | ![PIN yanlış uyarısı](docs/pin-yanlis.png) | ![PIN engellendi, şifre isteniyor](docs/pin-engelli.png) |
+
+<sub>Plasma'nın kendi kilit ekranı, deneme ortamında sahte bir kullanıcıyla.</sub>
+
 TPM 2.0 destekli PIN doğrulama servisi ve PAM modülü. **Deneysel sürümdür:
 yedek şifre girişini kapatmayın.** Gerçek bir TPM çipinde henüz
 denenmedi. `sudo` ve KDE kilit ekranı (Plasma 6.8.4) yalnızca ekransız bir Arch
@@ -7,9 +18,7 @@ kapsayıcısında, sanal TPM ile denendi.
 
 ## Nasıl çalışır?
 
-    linux-pin-tpm ──Unix soketi──> linux-pin-tpmd ──şifreli oturum──> TPM
-     (istemci)                      ├─ çağıran kim? (çekirdekten)      └─ imza anahtarı
-                                    └─ kaç hakkı kaldı?                   (auth = PIN)
+![PIN, PAM modülünden servise, oradan TPM çipine gider; her sorunda şifre sorulur](docs/nasil-calisir.svg)
 
 - PIN diske yazılmaz ve TPM'e olduğu gibi gitmez, önce Argon2id ile
   güçlendirilir. Doğru PIN ile TPM rastgele bir veriyi imzalar, servis

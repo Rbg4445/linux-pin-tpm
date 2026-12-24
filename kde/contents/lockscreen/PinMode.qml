@@ -205,6 +205,11 @@ Item {
 
     Binding {
         target: pinMode.box
+        property: "leftPadding" // our frame brings none of its own
+        value: Kirigami.Units.largeSpacing
+    }
+    Binding {
+        target: pinMode.box
         property: "placeholderText"
         value: "" // the frame shows it, see below
         when: pinMode.showPin

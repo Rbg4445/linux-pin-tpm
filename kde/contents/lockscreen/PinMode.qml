@@ -34,6 +34,11 @@ Item {
     property bool pinOffered: false
     property bool preferPassword: false
     property bool pinSent: false
+    // PAM takes a second or two to start, after waking the screen and after a
+    // wrong PIN. Plasma drops an answer given before PAM asks; keep it instead.
+    property bool pamWaits: false
+    property bool answering: false
+    property string early: ""
     // The module takes a password at its prompt too, so typing one just works.
     readonly property bool showPin: pinAsked && !preferPassword && !/[^0-9]/.test(box?.text ?? "")
 
@@ -53,12 +58,53 @@ Item {
     function skipPin() {
         if (pinAsked && preferPassword) {
             pinAsked = false;
+            pamWaits = false;
             authenticator.respond("");
+        }
+    }
+
+    function answerPin() {
+        if (preferPassword) {
+            skipPin();
+        } else {
+            answerEarly();
+        }
+    }
+
+    function answerEarly() {
+        const answer = early;
+        early = "";
+        if (answer !== "" && pamWaits) {
+            answered(answer);
+            authenticator.respond(answer);
+        }
+    }
+
+    function answered(answer: string) {
+        pamWaits = false;
+        answering = true;
+        pinSent = pinAsked && /^[0-9]{6,12}$/.test(answer);
+    }
+
+    // Nobody asks and nobody checks.
+    function idle() {
+        pinAsked = false;
+        pamWaits = false;
+        answering = false;
+        early = "";
+    }
+
+    // Many people wake the screen with the space bar, and Plasma puts that
+    // space into the field.
+    function dropWakingSpace() {
+        if (box && pinAsked && !preferPassword && /^ [0-9]+$/.test(box.text)) {
+            box.remove(0, 1);
         }
     }
 
     function askAgain() {
         lockScreen.clearPassword();
+        idle();
         authenticator.stopAuthenticating();
         authenticator.startAuthenticating();
     }
@@ -79,19 +125,41 @@ Item {
         // The greeter can only take an answer, or be restarted, after this
         // signal has returned. Hence callLater.
         function onPromptForSecretChanged() {
+            pinMode.answering = false;
+            pinMode.pamWaits = authenticator.promptForSecret !== "";
+            if (!pinMode.pamWaits) {
+                pinMode.pinAsked = false;
+                return;
+            }
             pinMode.pinAsked = authenticator.promptForSecret.startsWith("PIN");
             if (pinMode.pinAsked) {
                 pinMode.pinOffered = true;
                 pinMode.pinSent = false;
-                Qt.callLater(pinMode.skipPin);
-            } else if (pinMode.pinSent) {
-                // Wrong PIN, and PAM moved on to the password. Offer the PIN
-                // once more. If it is blocked by now, PAM asks for the
-                // password at once and we end up below.
+                pinMode.dropWakingSpace();
+                Qt.callLater(pinMode.answerPin);
+            } else if (pinMode.pinSent && authenticator.errorMessage.startsWith("Wrong PIN")) {
+                // PAM moved on to the password. Offer the PIN once more. If it
+                // is blocked by now, PAM asks for the password at once and we
+                // end up below. If the PIN could not be checked at all, asking
+                // again would be pointless.
                 pinMode.pinSent = false;
                 Qt.callLater(pinMode.askAgain);
-            } else if (!pinMode.preferPassword) {
+            } else if (pinMode.preferPassword) {
+                Qt.callLater(pinMode.answerEarly);
+            } else {
+                // Perhaps it was a PIN; that must not count as a wrong password.
+                if (pinMode.pinSent) {
+                    pinMode.pinSent = false;
+                    pinMode.lockScreen.clearPassword();
+                }
+                pinMode.early = "";
                 pinMode.pinOffered = false;
+            }
+        }
+        function onFailed(kind) {
+            // PAM may already be asking again.
+            if (kind === 0) {
+                pinMode.answering = false;
             }
         }
     }
@@ -114,7 +182,24 @@ Item {
 
         function onPasswordResult(password) {
             pinMode.lockScreen.notification = "";
-            pinMode.pinSent = pinMode.pinAsked && /^[0-9]{6,12}$/.test(password);
+            if (pinMode.pamWaits) {
+                pinMode.answered(password);
+            } else if (!pinMode.answering && !authenticator.pamTimeout) {
+                pinMode.early = password.replace(/^ (?=[0-9]+$)/, "");
+            }
+        }
+        function onLockScreenUiVisibleChanged() {
+            if (!pinMode.block.lockScreenUiVisible) {
+                pinMode.idle();
+            }
+        }
+    }
+
+    Connections {
+        target: pinMode.box
+
+        function onTextChanged() {
+            Qt.callLater(pinMode.dropWakingSpace);
         }
     }
 

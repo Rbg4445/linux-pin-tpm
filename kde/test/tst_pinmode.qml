@@ -50,6 +50,7 @@ Item {
 
         // Test side.
         property bool usePin: true
+        property bool tpmWorks: true
         property int left: 5
         property bool running: false
         property bool waiting: false
@@ -80,6 +81,18 @@ Item {
                 return;
             }
             running = true;
+            if (startDelay > 0) {
+                starter.start();
+            } else {
+                firstPrompt();
+            }
+        }
+        property int startDelay: 0
+        property Timer starter: Timer {
+            interval: auth.startDelay
+            onTriggered: auth.firstPrompt()
+        }
+        function firstPrompt() {
             if (usePin && left > 0) {
                 ask("PIN (or password): ");
             } else {
@@ -91,6 +104,7 @@ Item {
         }
         function stopAuthenticating() {
             worker.stop();
+            starter.stop();
             running = false;
             waiting = false;
         }
@@ -124,7 +138,10 @@ Item {
             if (!promptForSecret.startsWith("PIN")) {
                 finish(answer === "parola");
             } else if (/^[0-9]{6,12}$/.test(answer)) {
-                if (answer === "493817") {
+                if (!tpmWorks) {
+                    complain("The PIN cannot be checked right now. Use your password.");
+                    ask("Password: ");
+                } else if (answer === "493817") {
                     finish(true);
                 } else {
                     left--;
@@ -173,6 +190,8 @@ Item {
 
         function open(usePin) {
             auth.usePin = usePin;
+            auth.startDelay = 0;
+            auth.tpmWorks = true;
             auth.left = 5;
             auth.unanswered = 0;
             auth.answers = [];
@@ -188,7 +207,11 @@ Item {
             verify(toggle);
             hint = find(box, i => i.objectName === "pinHint");
             verify(hint);
-            keyClick(Qt.Key_Shift); // wakes it up
+            // Wakes it up. Twice, because a mouse left there by the last test
+            // hides it again when it first notices it.
+            keyClick(Qt.Key_Shift);
+            wait(100);
+            keyClick(Qt.Key_Shift);
             tryVerify(() => auth.waiting);
             // The greeter starts anew for each lock; here the field's shared
             // text (PasswordSync) would survive from the previous test.
@@ -224,6 +247,59 @@ Item {
             type("4938");
             shot("2-yaziliyor");
             enter("17");
+            verify(auth.unlocked);
+        }
+        function test_the_space_that_wakes_the_screen_is_not_part_of_the_pin() {
+            open(true);
+            mouseMove(lock, 600, 700); // Plasma wants it on the screen
+            keyClick(Qt.Key_Escape);
+            tryVerify(() => !auth.running);
+            keyClick(Qt.Key_Space);
+            enter("493817");
+            verify(auth.unlocked);
+        }
+        function test_a_pin_typed_before_pam_asks_is_not_lost() {
+            open(true);
+            auth.startDelay = 600;
+            enter("111222");
+            tryCompare(auth, "left", 4);
+            wait(200); // PAM is starting again
+            enter("493817");
+            compare(auth.unanswered, 1); // Plasma's own attempt, which PAM never sees
+            verify(!auth.unlocked);
+            tryVerify(() => auth.unlocked);
+            compare(auth.answers, ["111222", "493817"]);
+            auth.unanswered = 0;
+        }
+        function test_pressing_return_twice_uses_one_attempt() {
+            open(true);
+            type("111222");
+            keyClick(Qt.Key_Return);
+            keyClick(Qt.Key_Return);
+            wait(400);
+            compare(auth.answers, ["111222"]);
+            compare(auth.left, 4);
+            auth.unanswered = 0;
+        }
+        function test_an_early_pin_is_not_sent_as_the_password() {
+            open(true);
+            keyClick(Qt.Key_Escape);
+            auth.left = 0;
+            auth.startDelay = 600;
+            keyClick(Qt.Key_Shift);
+            enter("493817");
+            wait(800);
+            verify(auth.waiting);
+            compare(auth.answers, []);
+            auth.unanswered = 0;
+        }
+        function test_password_when_the_pin_cannot_be_checked() {
+            open(true);
+            auth.tpmWorks = false;
+            enter("493817");
+            verify(!hint.visible);
+            compare(box.text, "");
+            enter("parola");
             verify(auth.unlocked);
         }
         function test_wrong_pin_asks_for_the_pin_again() {

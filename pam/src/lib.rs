@@ -11,6 +11,7 @@ use ffi::{Pam, PamHandle};
 use libc::{c_char, c_int};
 use linux_pin_tpm_proto::{Op, Pin, Request, Status, client};
 use std::{ffi::CStr, panic, path::PathBuf, time::Duration};
+use zeroize::Zeroizing;
 
 /// Set once this module has let the user in.
 const GRANTED: &CStr = c"linux_pin_tpm_granted";
@@ -104,6 +105,23 @@ fn authenticate(pam: &Pam, socket: PathBuf) -> c_int {
     }
 }
 
+/// True after `passwd -l`, which administrators use to shut someone out. Only
+/// root can see that. A lock screen runs as the user, so there it is not known;
+/// but it only gives back a session that is already open.
+fn password_locked(name: &CStr) -> bool {
+    let mut entry: libc::spwd = unsafe { std::mem::zeroed() };
+    let mut buffer = Zeroizing::new([0; 4096]);
+    let mut found = std::ptr::null_mut();
+    let result = unsafe {
+        libc::getspnam_r(name.as_ptr(), &mut entry, buffer.as_mut_ptr(), buffer.len(), &mut found)
+    };
+    // No entry: the account comes from elsewhere, for example LDAP.
+    result == 0
+        && !found.is_null()
+        && !entry.sp_pwdp.is_null()
+        && matches!(unsafe { *entry.sp_pwdp } as u8, b'!' | b'*')
+}
+
 /// A PIN is short, so it only counts for the account's owner at this machine.
 fn may_use_pin(pam: &Pam, name: &CStr, uid: u32) -> bool {
     let caller = unsafe { libc::getuid() };
@@ -116,6 +134,7 @@ fn may_use_pin(pam: &Pam, name: &CStr, uid: u32) -> bool {
             None => caller == uid,
         }
         && pam.item(ffi::PAM_RHOST).is_none_or(|h| h.is_empty())
+        && !password_locked(name)
         && session::is_local(uid)
 }
 

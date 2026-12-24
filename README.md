@@ -1,8 +1,9 @@
 # linux-pin-tpm
 
 TPM 2.0 destekli PIN doğrulama servisi ve PAM modülü. **Deneysel sürümdür:
-yedek şifre girişini kapatmayın.** Gerçek bir TPM çipinde, gerçek `sudo`'da ve
-gerçek kilit ekranında henüz denenmedi.
+yedek şifre girişini kapatmayın.** Gerçek bir TPM çipinde henüz
+denenmedi. `sudo` ve KDE kilit ekranı (Plasma 6.8.4) yalnızca ekransız bir Arch
+kapsayıcısında, sanal TPM ile denendi.
 
 ## Nasıl çalışır?
 
@@ -62,12 +63,13 @@ Güvenlik varsayımları ve korunmayan durumlar: [SECURITY.md](SECURITY.md).
 ## KDE kilit ekranı
 
 `kde/` klasörü, Plasma'nın kendi kilit ekranına PIN kutusu ekler. KDE'nin
-dosyalarını kopyalamaz veya değiştirmez. Şimdilik yalnızca sahte girişle
-denendi; kurulumu henüz yok. Deneme: `kde/test/run.sh` (pencere açmaz).
+dosyalarını kopyalamaz veya değiştirmez. Kutuda bir sorun çıkarsa Plasma'nın
+normal kilit ekranı kalır. Kurulumu henüz yok. Deneme: `kde/test/run.sh`
+(sahte girişle, pencere açmaz).
 
 ## Yol haritası
 
-PIN kutusunu gerçek kilit ekranında denemek, kurulum paketi, açılışta PIN, passkey.
+Gerçek TPM çipinde denemek, kurulum paketi, açılışta PIN, passkey.
 
 ## Lisans
 

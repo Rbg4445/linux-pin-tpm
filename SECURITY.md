@@ -38,8 +38,12 @@
   anlaşılmaz.
 - **`--insecure-swtpm`.** Bu makinedeki her program simülatöre bağlanıp içindeki
   sırları kopyalayabilir, yerine geçebilir. Yalnızca test içindir.
-- **Kilitlenen hesap.** `passwd -l` ve `pam_faillock` PIN'i durdurmaz. Hesabı
-  kapatırken `linux-pin-tpm remove --uid NUMARA` ve `chage -E 0 AD` kullanın.
+- **Kilitlenen hesap.** `passwd -l`, `sudo`'da PIN'i de durdurur. Kilit ekranı
+  kullanıcı olarak çalıştığı için bunu göremez; zaten açık olan oturuma dönülür.
+  `pam_faillock` PIN'i durdurmaz. Hesabı kapatırken ayrıca
+  `linux-pin-tpm remove --uid NUMARA` kullanın.
+- **Yarım kopyalanmış PAM modülü.** Kesik bir `.so` dosyası, onu yükleyen `sudo`'yu
+  çökertebilir. Modülü önce başka adla kopyalayıp sonra `mv` ile yerine koyun.
 - **Silinip aynı numarayla açılan hesap.** Önce `linux-pin-tpm remove` ile PIN'i silin.
 
 ## Bilinen kütüphane uyarıları

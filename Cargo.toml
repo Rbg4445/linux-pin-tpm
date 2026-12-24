@@ -1,15 +1,36 @@
-[package]
-name = "linux-pin-tpm"
-version = "0.1.0"
+[workspace]
+members = ["proto", "pam"]
+
+[workspace.package]
+version = "0.3.0"
 edition = "2024"
 rust-version = "1.85"
-description = "Experimental TPM 2.0 backed PIN verifier for Linux"
 license = "MIT OR Apache-2.0"
 
+[package]
+name = "linux-pin-tpm"
+description = "Experimental TPM 2.0 backed PIN verifier for Linux"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
 [dependencies]
+linux-pin-tpm-proto = { path = "proto" }
+p256 = { version = "0.13", default-features = false, features = ["ecdsa"] }
 rpassword = "7"
+rustix = { version = "1", features = ["net", "process", "rand"] }
 tss-esapi = "7"
 zeroize = "1"
 
+# Never set `panic = "abort"`: the PAM module shares these profiles and must not
+# take sudo or the lock screen down. The daemon aborts from a panic hook.
 [profile.dev]
 debug = "line-tables-only"
+
+# Unoptimized elliptic curve math takes tens of milliseconds per signature.
+[profile.dev.package]
+crypto-bigint.opt-level = 2
+elliptic-curve.opt-level = 2
+p256.opt-level = 2
+primeorder.opt-level = 2

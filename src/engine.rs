@@ -1,4 +1,5 @@
 use crate::{Error, KeyBlob, Pin, Result};
+use p256::ecdsa::{Signature as P256Signature, VerifyingKey, signature::hazmat::PrehashVerifier};
 use std::str::FromStr;
 use tss_esapi::{
     Context, TctiNameConf,
@@ -11,9 +12,9 @@ use tss_esapi::{
         resource_handles::Hierarchy,
     },
     structures::{
-        CapabilityData, EccPoint, EccScheme, HashScheme, Private, Public, PublicBuilder,
-        PublicEccParametersBuilder, SignatureScheme, SymmetricDefinition,
-        SymmetricDefinitionObject,
+        Auth, CapabilityData, Digest, EccPoint, EccScheme, HashScheme, Private, Public, PublicBuilder,
+        PublicEccParametersBuilder, Signature, SignatureScheme,
+        SymmetricDefinition, SymmetricDefinitionObject,
     },
     traits::{Marshall, UnMarshall},
     tss2_esys::TPMT_TK_HASHCHECK,
@@ -41,14 +42,15 @@ impl Engine {
 
     /// Creates a signing key whose auth value is the PIN.
     pub fn enroll(&mut self, pin: &Pin) -> Result<KeyBlob> {
-        let auth = pin.to_auth()?;
-        self.with_parent(|ctx, parent| {
+        let auth = Auth::try_from(pin.as_bytes())?;
+        self.with_parent(None, |ctx, parent, parent_public| {
             let public = create_unrestricted_signing_ecc_public(
                 EccScheme::EcDsa(HashScheme::new(HashingAlgorithm::Sha256)),
                 EccCurve::NistP256,
             )?;
             let key = ctx.create(parent, public, Some(auth), None, None, None)?;
             Ok(KeyBlob {
+                parent: parent_public.to_vec(),
                 public: key.out_public.marshall()?,
                 private: key.out_private.value().to_vec(),
             })
@@ -56,17 +58,29 @@ impl Engine {
     }
 
     /// Succeeds only if the TPM signs a fresh random challenge with this PIN.
+    ///
+    /// Nothing the TPM merely claims is trusted: whoever sits between us and
+    /// it, or in its place, could claim anything. We choose the challenge and
+    /// check the signature against the enrolled key ourselves.
     pub fn verify(&mut self, blob: &KeyBlob, pin: &Pin) -> Result<()> {
-        let auth = pin.to_auth()?;
+        let auth = Auth::try_from(pin.as_bytes())?;
         let public = Public::unmarshall(&blob.public).map_err(|_| Error::BadKeyFile)?;
         let private = Private::try_from(blob.private.as_slice()).map_err(|_| Error::BadKeyFile)?;
-        self.with_parent(|ctx, parent| {
+        let enrolled = verifying_key(&public).ok_or(Error::BadKeyFile)?;
+        let mut challenge = [0; 32];
+        let filled = rustix::rand::getrandom(&mut challenge, rustix::rand::GetRandomFlags::empty())
+            .map_err(std::io::Error::from)?;
+        assert_eq!(filled, challenge.len());
+
+        let signature = self.with_parent(Some(&blob.parent), |ctx, parent, _| {
             let key = ctx.load(parent, private, public)?;
-            let result = sign_challenge(ctx, key, auth);
+            let result = sign(ctx, key, auth, &challenge);
             let flushed = ctx.flush_context(key.into());
-            result?;
-            Ok(flushed?)
-        })
+            let signature = result?;
+            flushed?;
+            Ok(signature)
+        })?;
+        if is_valid(&enrolled, &challenge, &signature) { Ok(()) } else { Err(Error::WrongTpm) }
     }
 
     pub fn lockout_status(&mut self) -> Result<LockoutStatus> {
@@ -91,19 +105,27 @@ impl Engine {
     /// Runs `f` with the storage parent loaded and an HMAC session active.
     ///
     /// The session is salted with the parent key and encrypts the first command
-    /// parameter, so the PIN never crosses the TPM bus in clear text.
+    /// parameter, so the PIN never crosses the TPM bus in clear text. That only
+    /// helps if the parent belongs to the real TPM, hence `expected`.
     fn with_parent<T>(
         &mut self,
-        f: impl FnOnce(&mut Context, KeyHandle) -> Result<T>,
+        expected: Option<&[u8]>,
+        f: impl FnOnce(&mut Context, KeyHandle, &[u8]) -> Result<T>,
     ) -> Result<T> {
         let ctx = &mut self.ctx;
         let template = parent_template()?;
-        let parent = ctx
+        let created = ctx
             .execute_with_nullauth_session(|ctx| {
                 ctx.create_primary(Hierarchy::Owner, template, None, None, None, None)
-            })?
-            .key_handle;
-        let result = with_session(ctx, parent, f);
+            })?;
+        let parent = created.key_handle;
+        let result = match created.out_public.marshall() {
+            Ok(public) if expected.is_none_or(|e| e == public) => {
+                with_session(ctx, parent, |ctx| f(ctx, parent, &public))
+            }
+            Ok(_) => Err(Error::WrongTpm),
+            Err(e) => Err(e.into()),
+        };
         let flushed = ctx.flush_context(parent.into());
         let value = result?;
         flushed?;
@@ -114,7 +136,7 @@ impl Engine {
 fn with_session<T>(
     ctx: &mut Context,
     parent: KeyHandle,
-    f: impl FnOnce(&mut Context, KeyHandle) -> Result<T>,
+    f: impl FnOnce(&mut Context) -> Result<T>,
 ) -> Result<T> {
     let session = ctx
         .start_auth_session(
@@ -128,7 +150,7 @@ fn with_session<T>(
         .ok_or_else(|| Error::Io(std::io::Error::other("TPM returned no session")))?;
     let (attributes, mask) = SessionAttributesBuilder::new().with_decrypt(true).build();
     let result = match ctx.tr_sess_set_attributes(session, attributes, mask) {
-        Ok(()) => ctx.execute_with_session(Some(session), |ctx| f(ctx, parent)),
+        Ok(()) => ctx.execute_with_session(Some(session), f),
         Err(e) => Err(e.into()),
     };
     let flushed = ctx.flush_context(ObjectHandle::from(SessionHandle::from(session)));
@@ -137,22 +159,44 @@ fn with_session<T>(
     Ok(value)
 }
 
-fn sign_challenge(
-    ctx: &mut Context,
-    key: KeyHandle,
-    auth: tss_esapi::structures::Auth,
-) -> Result<()> {
+fn sign(ctx: &mut Context, key: KeyHandle, auth: Auth, digest: &[u8]) -> Result<Signature> {
     ctx.tr_set_auth(key.into(), auth)?;
-    let challenge = ctx.execute_without_session(|ctx| ctx.get_random(32))?;
-    let challenge = tss_esapi::structures::Digest::try_from(challenge.value())?;
     let no_ticket = TPMT_TK_HASHCHECK {
         tag: TPM2_ST_HASHCHECK,
         hierarchy: TPM2_RH_NULL,
         digest: Default::default(),
     };
-    let signature = ctx.sign(key, challenge.clone(), SignatureScheme::Null, no_ticket.try_into()?)?;
-    ctx.execute_without_session(|ctx| ctx.verify_signature(key, challenge, signature))?;
-    Ok(())
+    let digest = Digest::try_from(digest)?;
+    Ok(ctx.sign(key, digest, SignatureScheme::Null, no_ticket.try_into()?)?)
+}
+
+/// The TPM may drop leading zeros.
+fn pad(number: &[u8]) -> Option<[u8; 32]> {
+    let mut out = [0; 32];
+    out[32usize.checked_sub(number.len())?..].copy_from_slice(number);
+    Some(out)
+}
+
+fn verifying_key(public: &Public) -> Option<VerifyingKey> {
+    let Public::Ecc { unique, .. } = public else {
+        return None;
+    };
+    let mut point = vec![4]; // uncompressed
+    point.extend(pad(unique.x().value())?);
+    point.extend(pad(unique.y().value())?);
+    VerifyingKey::from_sec1_bytes(&point).ok()
+}
+
+fn is_valid(key: &VerifyingKey, digest: &[u8], signature: &Signature) -> bool {
+    let Signature::EcDsa(signature) = signature else {
+        return false;
+    };
+    let (Some(r), Some(s)) =
+        (pad(signature.signature_r().value()), pad(signature.signature_s().value()))
+    else {
+        return false;
+    };
+    P256Signature::from_scalars(r, s).is_ok_and(|s| key.verify_prehash(digest, &s).is_ok())
 }
 
 /// Storage key derived from the owner seed: the same on every call.
@@ -181,4 +225,42 @@ fn parent_template() -> Result<Public> {
         )
         .with_ecc_unique_identifier(EccPoint::default())
         .build()?)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use p256::ecdsa::{SigningKey, signature::hazmat::PrehashSigner};
+    use tss_esapi::structures::{EccParameter, EccSignature};
+
+    fn as_tpm(signature: &P256Signature) -> Signature {
+        let part = |n: &[u8]| {
+            // Like a TPM that drops leading zeros.
+            let start = n.iter().position(|b| *b != 0).unwrap();
+            EccParameter::try_from(&n[start..]).unwrap()
+        };
+        let (r, s) = signature.split_bytes();
+        Signature::EcDsa(EccSignature::create(HashingAlgorithm::Sha256, part(&r), part(&s)).unwrap())
+    }
+
+    /// A TPM in the middle can return any signature, but not one that counts.
+    #[test]
+    fn only_the_enrolled_key_over_this_challenge_counts() {
+        let enrolled = SigningKey::from_slice(&[7; 32]).unwrap();
+        let other = SigningKey::from_slice(&[8; 32]).unwrap();
+        let public = *enrolled.verifying_key();
+        let mut shortened = 0;
+        for n in 0..=255 {
+            let digest = [n; 32];
+            let sign = |key: &SigningKey| as_tpm(&key.sign_prehash(&digest).unwrap());
+            let good = sign(&enrolled);
+            if let Signature::EcDsa(s) = &good {
+                shortened += usize::from(s.signature_r().value().len() < 32);
+            }
+            assert!(is_valid(&public, &digest, &good));
+            assert!(!is_valid(&public, &digest, &sign(&other)));
+            assert!(!is_valid(&public, &[n ^ 1; 32], &good));
+        }
+        assert!(shortened > 0, "no signature exercised the padding");
+    }
 }

@@ -1,0 +1,19 @@
+[package]
+name = "pam-linux-pin-tpm"
+description = "PAM module that asks linux-pin-tpmd to check a PIN"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+# Loaded into sudo and the lock screen, so it links no TPM library.
+[lib]
+name = "pam_linux_pin_tpm"
+crate-type = ["cdylib"]
+test = false
+doctest = false
+
+[dependencies]
+libc = "0.2"
+linux-pin-tpm-proto = { path = "../proto" }
+zeroize = "1"

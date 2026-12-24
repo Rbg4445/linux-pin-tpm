@@ -1,0 +1,113 @@
+use linux_pin_tpm::{Op, Pin, Reply, Request, Status, client};
+use std::{error::Error, io, process::ExitCode, time::Duration};
+
+const USAGE: &str = "\
+usage: linux-pin-tpm <set-pin|verify|status|reset> [--uid UID] [--stdin] [--socket PATH]
+
+  set-pin  set or change the PIN (the first time, and for others, as root)
+  verify   check the PIN
+  status   show whether a PIN is set and how many attempts are left
+  reset    allow attempts again after too many wrong PINs (root)
+
+--uid    act on this account instead of the caller's (root)
+--socket daemon to talk to, for testing
+--stdin  read PINs from standard input, one per line, instead of prompting
+exit codes: 0 ok, 1 wrong PIN, 2 blocked or locked, 3 anything else";
+
+fn main() -> ExitCode {
+    let caller = rustix::process::getuid().as_raw();
+    let (mut op, mut uid, mut stdin) = (None, caller, false);
+    // Not from the environment: that could send root's PIN entry elsewhere.
+    let mut socket = client::DEFAULT_SOCKET.to_string();
+    let mut args = std::env::args().skip(1);
+    while let Some(arg) = args.next() {
+        let ok = match arg.as_str() {
+            "set-pin" if op.is_none() => op.replace(Op::SetPin).is_none(),
+            "verify" if op.is_none() => op.replace(Op::Verify).is_none(),
+            "status" if op.is_none() => op.replace(Op::Status).is_none(),
+            "reset" if op.is_none() => op.replace(Op::Reset).is_none(),
+            "--stdin" => {
+                stdin = true;
+                true
+            }
+            "--socket" => args.next().map(|v| socket = v).is_some(),
+            "--uid" => args.next().and_then(|v| v.parse().ok()).map(|v| uid = v).is_some(),
+            _ => false,
+        };
+        if !ok {
+            op = None;
+            break;
+        }
+    }
+    let Some(op) = op else {
+        eprintln!("{USAGE}");
+        return ExitCode::from(3);
+    };
+    match run(op, uid, caller == 0, stdin, &socket) {
+        Ok(reply) => report(op, reply),
+        Err(e) => {
+            eprintln!("error: {e}");
+            ExitCode::from(3)
+        }
+    }
+}
+
+fn run(
+    op: Op,
+    uid: u32,
+    root: bool,
+    stdin: bool,
+    socket: &str,
+) -> Result<Reply, Box<dyn Error>> {
+    let mut req = Request { op, uid, pin: None, new_pin: None };
+    if op == Op::Verify || (op == Op::SetPin && !root) {
+        req.pin = Some(read_pin("PIN: ", stdin)?);
+    }
+    if op == Op::SetPin {
+        req.new_pin = Some(if stdin { read_pin("", true)? } else { choose_pin()? });
+    }
+    // Setting a PIN waits for the disk; checking one must not keep anyone waiting.
+    let timeout = Duration::from_secs(if op == Op::SetPin { 30 } else { 5 });
+    client::call(socket.as_ref(), &req, timeout)
+        .map_err(|e| format!("cannot reach the daemon at {socket}: {e}").into())
+}
+
+fn read_pin(prompt: &str, stdin: bool) -> Result<Pin, Box<dyn Error>> {
+    if !stdin {
+        return Ok(Pin::new(rpassword::prompt_password(prompt)?)?);
+    }
+    let mut line = String::with_capacity(64);
+    io::stdin().read_line(&mut line)?;
+    while line.ends_with(['\n', '\r']) {
+        line.pop();
+    }
+    Ok(Pin::new(line)?)
+}
+
+fn choose_pin() -> Result<Pin, Box<dyn Error>> {
+    let pin = read_pin("New PIN: ", false)?;
+    if !pin.matches(&read_pin("Repeat new PIN: ", false)?) {
+        return Err("the PINs do not match".into());
+    }
+    Ok(pin)
+}
+
+fn report(op: Op, reply: Reply) -> ExitCode {
+    let left = reply.attempts_left;
+    let (code, text) = match (reply.status, op) {
+        (Status::Ok, Op::Verify) => (0, "PIN accepted".into()),
+        (Status::Ok, Op::SetPin) => (0, "PIN set".into()),
+        (Status::Ok, Op::Status) => (0, format!("PIN is set, {left} attempts left")),
+        (Status::Ok, Op::Reset) => (0, "failed attempts cleared".into()),
+        (Status::WrongPin, _) => (1, format!("wrong PIN, {left} attempts left")),
+        (Status::Blocked, _) => (2, "too many wrong PINs; use your password, then reset as root".into()),
+        (Status::TpmLocked, _) => (2, "the TPM allows no more attempts for now; use your password".into()),
+        (Status::NotEnrolled, _) => (3, "no PIN is set".into()),
+        (Status::Denied, _) => (3, "not allowed; run as root".into()),
+        (Status::Invalid, _) => (3, "invalid request".into()),
+        (Status::WeakPin, _) => (3, "that PIN is too easy to guess".into()),
+        (Status::Failed, _) => (3, "the daemon hit an error; see its log".into()),
+    };
+    if code == 0 { println!("{text}") } else { eprintln!("{text}") }
+    ExitCode::from(code)
+}

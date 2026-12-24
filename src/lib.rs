@@ -2,29 +2,35 @@
 //!
 //! The PIN is the auth value of a signing key that never leaves the TPM. The
 //! TPM itself decides whether the PIN is right, and its dictionary attack
-//! protection limits guessing. v0.1 only talks to the `swtpm` simulator.
+//! protection limits guessing. Only the `swtpm` simulator is supported so far.
+//!
+//! [`Service`] adds who may do what and a per-user attempt limit; [`daemon`]
+//! exposes it on a Unix socket and [`client`] talks to it.
 
 mod blob;
+pub mod daemon;
 mod engine;
-mod pin;
+mod service;
+mod store;
 
 pub use blob::KeyBlob;
 pub use engine::{Engine, LockoutStatus};
-pub use pin::Pin;
+pub use linux_pin_tpm_proto::{Op, Pin, Reply, Request, Status, client};
+pub use service::{MAX_FAILURES, Service};
 
 use std::fmt;
 use tss_esapi::constants::response_code::Tss2ResponseCodeKind;
 
 #[derive(Debug)]
 pub enum Error {
-    /// The PIN does not have an acceptable format. Never sent to the TPM.
-    InvalidPin,
     /// The TPM rejected the PIN and counted the failure.
     WrongPin,
     /// The TPM refuses every attempt, even with the right PIN.
     LockedOut,
     /// The key file is malformed.
     BadKeyFile,
+    /// This is not the TPM the key was made on, or something poses as it.
+    WrongTpm,
     Io(std::io::Error),
     Tpm(tss_esapi::Error),
 }
@@ -34,10 +40,10 @@ pub type Result<T> = std::result::Result<T, Error>;
 impl fmt::Display for Error {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Error::InvalidPin => write!(f, "PIN must be 6 to 12 digits"),
             Error::WrongPin => write!(f, "wrong PIN"),
             Error::LockedOut => write!(f, "TPM is in dictionary attack lockout"),
             Error::BadKeyFile => write!(f, "key file is malformed"),
+            Error::WrongTpm => write!(f, "this is not the TPM that holds the key"),
             Error::Io(e) => write!(f, "I/O error: {e}"),
             Error::Tpm(e) => write!(f, "TPM error: {e}"),
         }

@@ -1,0 +1,183 @@
+//! Fixed-size messages, one request and one reply per connection.
+
+use crate::Pin;
+use std::{
+    io::{self, Read},
+    os::unix::net::UnixStream,
+    time::{Duration, Instant},
+};
+use zeroize::Zeroizing;
+
+const VERSION: u8 = 2;
+const PIN_FIELD: usize = 1 + 12;
+pub const REQUEST_LEN: usize = 2 + 4 + 2 * PIN_FIELD;
+pub const REPLY_LEN: usize = 2;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Op {
+    /// Check `pin`.
+    Verify = 1,
+    /// Set `new_pin`. Needs the current `pin` unless the caller is root.
+    SetPin = 2,
+    /// Report whether a PIN is set and how many attempts are left.
+    Status = 3,
+    /// Forget failed attempts. Root only.
+    Reset = 4,
+}
+
+#[derive(Debug)]
+pub struct Request {
+    pub op: Op,
+    /// The account the request is about, which may differ from the caller.
+    pub uid: u32,
+    pub pin: Option<Pin>,
+    pub new_pin: Option<Pin>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Status {
+    Ok = 0,
+    WrongPin = 1,
+    /// Too many failures for this user; root must reset them.
+    Blocked = 2,
+    /// The TPM is locked, or so close to it that no attempt is allowed.
+    TpmLocked = 3,
+    NotEnrolled = 4,
+    Denied = 5,
+    Invalid = 6,
+    Failed = 7,
+    /// The new PIN is too easy to guess.
+    WeakPin = 8,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Reply {
+    pub status: Status,
+    pub attempts_left: u8,
+}
+
+impl Request {
+    pub fn encode(&self) -> Zeroizing<[u8; REQUEST_LEN]> {
+        let mut out = Zeroizing::new([0; REQUEST_LEN]);
+        out[0] = VERSION;
+        out[1] = self.op as u8;
+        out[2..6].copy_from_slice(&self.uid.to_be_bytes());
+        for (field, pin) in out[6..].chunks_exact_mut(PIN_FIELD).zip([&self.pin, &self.new_pin]) {
+            if let Some(pin) = pin {
+                let pin = pin.as_bytes();
+                field[0] = pin.len() as u8;
+                field[1..=pin.len()].copy_from_slice(pin);
+            }
+        }
+        out
+    }
+
+    pub fn decode(data: &[u8; REQUEST_LEN]) -> Option<Self> {
+        if data[0] != VERSION {
+            return None;
+        }
+        let op = match data[1] {
+            1 => Op::Verify,
+            2 => Op::SetPin,
+            3 => Op::Status,
+            4 => Op::Reset,
+            _ => return None,
+        };
+        let mut pins = data[6..].chunks_exact(PIN_FIELD).map(decode_pin);
+        Some(Request {
+            op,
+            uid: u32::from_be_bytes(data[2..6].try_into().ok()?),
+            pin: pins.next()??,
+            new_pin: pins.next()??,
+        })
+    }
+}
+
+/// `None` is malformed, `Some(None)` is an absent PIN.
+fn decode_pin(field: &[u8]) -> Option<Option<Pin>> {
+    match usize::from(field[0]) {
+        0 => Some(None),
+        len => {
+            let text = std::str::from_utf8(field.get(1..=len)?).ok()?;
+            Some(Some(Pin::new(text.to_owned()).ok()?))
+        }
+    }
+}
+
+impl Reply {
+    pub fn encode(self) -> [u8; REPLY_LEN] {
+        [self.status as u8, self.attempts_left]
+    }
+
+    pub fn decode(data: [u8; REPLY_LEN]) -> Option<Self> {
+        let status = match data[0] {
+            0 => Status::Ok,
+            1 => Status::WrongPin,
+            2 => Status::Blocked,
+            3 => Status::TpmLocked,
+            4 => Status::NotEnrolled,
+            5 => Status::Denied,
+            6 => Status::Invalid,
+            7 => Status::Failed,
+            8 => Status::WeakPin,
+            _ => return None,
+        };
+        Some(Reply { status, attempts_left: data[1] })
+    }
+}
+
+/// `read_exact` with one deadline for the whole message, so a peer cannot
+/// stretch it by sending a byte at a time.
+pub fn read_message(
+    mut stream: &UnixStream,
+    mut buf: &mut [u8],
+    timeout: Duration,
+) -> io::Result<()> {
+    let deadline = Instant::now() + timeout;
+    while !buf.is_empty() {
+        let left = deadline.saturating_duration_since(Instant::now());
+        if left.is_zero() {
+            return Err(io::ErrorKind::TimedOut.into());
+        }
+        stream.set_read_timeout(Some(left))?;
+        match stream.read(buf) {
+            Ok(0) => return Err(io::ErrorKind::UnexpectedEof.into()),
+            Ok(n) => buf = &mut buf[n..],
+            Err(e) if e.kind() == io::ErrorKind::Interrupted => {}
+            Err(e) if e.kind() == io::ErrorKind::WouldBlock => {
+                return Err(io::ErrorKind::TimedOut.into());
+            }
+            Err(e) => return Err(e),
+        }
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn pin(s: &str) -> Option<Pin> {
+        Some(Pin::new(s.into()).unwrap())
+    }
+
+    #[test]
+    fn request_round_trip() {
+        let req = Request { op: Op::SetPin, uid: 1000, pin: pin("123456"), new_pin: pin("123456789012") };
+        let back = Request::decode(&req.encode()).unwrap();
+        assert_eq!((back.op, back.uid), (Op::SetPin, 1000));
+        assert_eq!(back.pin.unwrap().as_bytes(), b"123456");
+        assert_eq!(back.new_pin.unwrap().as_bytes(), b"123456789012");
+    }
+
+    #[test]
+    fn malformed_requests_are_rejected() {
+        let good = *Request { op: Op::Verify, uid: 1, pin: pin("123456"), new_pin: None }.encode();
+        assert!(Request::decode(&good).is_some());
+        for (index, value) in [(0, 1), (1, 0), (1, 9), (6, 5), (6, 13), (6, 255), (7, b'x'), (7, 0xff), (19, 1)] {
+            let mut bad = good;
+            bad[index] = value;
+            assert!(Request::decode(&bad).is_none(), "byte {index} = {value}");
+        }
+    }
+}

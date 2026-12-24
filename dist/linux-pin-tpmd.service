@@ -1,0 +1,48 @@
+[Unit]
+Description=TPM backed PIN verifier (experimental)
+
+[Service]
+ExecStart=/usr/local/bin/linux-pin-tpmd
+Restart=on-failure
+RestartSec=1
+# The library logs every wrong PIN as an error of its own.
+Environment=TSS2_LOG=all+none
+
+DynamicUser=yes
+StateDirectory=linux-pin-tpm
+StateDirectoryMode=0700
+RuntimeDirectory=linux-pin-tpm
+UMask=0077
+LimitCORE=0
+MemoryMax=64M
+MemorySwapMax=0
+TasksMax=128
+
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+ProtectSystem=strict
+ProtectHome=yes
+PrivateDevices=yes
+PrivateTmp=yes
+ProtectProc=invisible
+ProtectClock=yes
+ProtectHostname=yes
+ProtectKernelLogs=yes
+ProtectKernelModules=yes
+ProtectKernelTunables=yes
+ProtectControlGroups=yes
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged @resources
+# TCP to swtpm on localhost only.
+RestrictAddressFamilies=AF_UNIX AF_INET
+IPAddressDeny=any
+IPAddressAllow=localhost
+
+[Install]
+WantedBy=multi-user.target

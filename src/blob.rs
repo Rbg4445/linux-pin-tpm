@@ -1,12 +1,6 @@
 use crate::{Error, Result};
-use std::{
-    fs::{self, OpenOptions},
-    io::Write,
-    os::unix::fs::OpenOptionsExt,
-    path::Path,
-};
 
-const MAGIC: &[u8; 4] = b"LPT1";
+const MAGIC: &[u8; 4] = b"LPT2";
 
 /// The TPM key as stored on disk. The private part is encrypted by the TPM.
 ///
@@ -14,6 +8,8 @@ const MAGIC: &[u8; 4] = b"LPT1";
 /// writable by the account that verifies PINs.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct KeyBlob {
+    /// Public part of the TPM's storage key, to recognize the TPM.
+    pub(crate) parent: Vec<u8>,
     pub(crate) public: Vec<u8>,
     pub(crate) private: Vec<u8>,
 }
@@ -21,7 +17,7 @@ pub struct KeyBlob {
 impl KeyBlob {
     pub fn to_bytes(&self) -> Vec<u8> {
         let mut out = MAGIC.to_vec();
-        for part in [&self.public, &self.private] {
+        for part in [&self.parent, &self.public, &self.private] {
             let len = u16::try_from(part.len()).expect("TPM structures fit in u16");
             out.extend(len.to_be_bytes());
             out.extend(part);
@@ -39,27 +35,11 @@ impl KeyBlob {
             rest = tail;
             Ok(part.to_vec())
         };
-        let (public, private) = (next()?, next()?);
-        if public.is_empty() || private.is_empty() || !rest.is_empty() {
+        let (parent, public, private) = (next()?, next()?, next()?);
+        if parent.is_empty() || public.is_empty() || private.is_empty() || !rest.is_empty() {
             return Err(Error::BadKeyFile);
         }
-        Ok(KeyBlob { public, private })
-    }
-
-    pub fn load(path: &Path) -> Result<Self> {
-        Self::from_bytes(&fs::read(path)?)
-    }
-
-    /// Writes a new file with mode 0600. Never overwrites an existing one.
-    pub fn save_new(&self, path: &Path) -> Result<()> {
-        let mut file = OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .mode(0o600)
-            .open(path)?;
-        file.write_all(&self.to_bytes())?;
-        file.sync_all()?;
-        Ok(())
+        Ok(KeyBlob { parent, public, private })
     }
 }
 
@@ -69,7 +49,7 @@ mod tests {
 
     #[test]
     fn round_trip_and_rejects_every_truncation() {
-        let blob = KeyBlob { public: vec![1, 2, 3], private: vec![4, 5] };
+        let blob = KeyBlob { parent: vec![9], public: vec![1, 2, 3], private: vec![4, 5] };
         let bytes = blob.to_bytes();
         assert_eq!(KeyBlob::from_bytes(&bytes).unwrap(), blob);
         for n in 0..bytes.len() {

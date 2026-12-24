@@ -1,0 +1,15 @@
+[package]
+name = "linux-pin-tpm"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.85"
+description = "Experimental TPM 2.0 backed PIN verifier for Linux"
+license = "MIT OR Apache-2.0"
+
+[dependencies]
+rpassword = "7"
+tss-esapi = "7"
+zeroize = "1"
+
+[profile.dev]
+debug = "line-tables-only"

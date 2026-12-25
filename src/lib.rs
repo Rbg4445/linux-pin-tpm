@@ -16,7 +16,7 @@ mod service;
 mod store;
 mod turns;
 
-pub use blob::KeyBlob;
+pub use blob::{KeyBlob, Passkey};
 pub use engine::{Engine, LockoutStatus, TpmSource};
 pub use linux_pin_tpm_proto::{Op, Pin, Reply, Request, Status, client};
 pub use service::{MAX_FAILURES, Service};
@@ -34,6 +34,8 @@ pub enum Error {
     BadKeyFile,
     /// This is not the TPM the key was made on, or something poses as it.
     WrongTpm,
+    /// The passkey was made with a PIN that no longer exists.
+    StalePasskey,
     Io(std::io::Error),
     Tpm(tss_esapi::Error),
 }
@@ -47,6 +49,7 @@ impl fmt::Display for Error {
             Error::LockedOut => write!(f, "TPM is in dictionary attack lockout"),
             Error::BadKeyFile => write!(f, "key file is malformed"),
             Error::WrongTpm => write!(f, "this is not the TPM that holds the key"),
+            Error::StalePasskey => write!(f, "the passkey belongs to a PIN that is gone"),
             Error::Io(e) => write!(f, "I/O error: {e}"),
             Error::Tpm(e) => write!(f, "TPM error: {e}"),
         }

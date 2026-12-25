@@ -1,0 +1,42 @@
+[Unit]
+Description=Virtual security key for linux-pin-tpm passkeys (experimental)
+
+[Service]
+ExecStart=/usr/local/bin/linux-pin-tpm-uhid
+Restart=on-failure
+RestartSec=1
+
+# Root, because /dev/uhid belongs to it, but without any of root's powers.
+CapabilityBoundingSet=
+NoNewPrivileges=yes
+RuntimeDirectory=linux-pin-tpm-uhid
+MemoryMax=32M
+TasksMax=32
+LimitCORE=0
+
+DevicePolicy=closed
+DeviceAllow=/dev/uhid rw
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+ProtectProc=invisible
+ProtectClock=yes
+ProtectHostname=yes
+ProtectKernelLogs=yes
+ProtectKernelModules=yes
+ProtectKernelTunables=yes
+ProtectControlGroups=yes
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged @resources
+PrivateNetwork=yes
+RestrictAddressFamilies=AF_UNIX
+IPAddressDeny=any
+
+[Install]
+WantedBy=multi-user.target

@@ -97,9 +97,22 @@ En çok gerçek TPM çipinde deneyecek ve kodu inceleyecek kişilere ihtiyaç va
 [CONTRIBUTING.md](CONTRIBUTING.md) (İngilizce). Kod ve belgeler Claude (yapay zekâ)
 yardımıyla yazıldı; bağımsız bir uzman henüz incelemedi.
 
+## Passkey (ilk sürüm)
+
+`./setup.sh enable passkey`, tarayıcılara TPM'in içinde duran bir güvenlik anahtarı
+gösterir. Bir pencere PIN'ini sorar; PIN olmadan TPM'in kendisi imza atmaz. Ayrıca
+C++ derleyicisi ve Qt 6 gerekir. Şimdilik yalnızca Chromium'la, bir deneme
+sitesinde ve aynı sanal ortamda denendi.
+
+- Her sitede başka bir giriş yolu da bırakın. Passkey'ler kopyalanamaz ve
+  yedeklenemez; TPM değişirse, PIN silinirse ya da `root` yeni PIN koyarsa
+  kaybolur. PIN'i kendiniz değiştirirseniz kalırlar.
+- Siteler bunu yerleşik değil, takılan bir güvenlik anahtarı olarak görür.
+  Bazıları kabul etmeyebilir.
+
 ## Yol haritası
 
-Gerçek TPM çipinde denemek, Arch paketi, açılışta PIN, passkey.
+Gerçek TPM çipinde ve gerçek sitelerde denemek, Arch paketi, açılışta PIN.
 
 ## Lisans
 

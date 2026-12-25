@@ -33,12 +33,23 @@ in this repository's Security tab.
    line in the service file; do not remove it. KDE's lock screen does not wipe what
    was typed from its own memory; that is true for passwords as well.
 
+9. The TPM signs with a passkey only after the PIN of the same user. Not even
+   `root` gets a signature by setting a new PIN: that makes the passkeys useless.
+10. Users never get `/dev/uhid` itself, with which one could create a keyboard and
+    type. `linux-pin-tpm-uhid` creates one security key for each and nothing else.
+
 ## What it does not protect against
 
 - **Malware in your account.** It can show a fake PIN prompt and get around the
   local session check, just as it can with a password. The right PIN resets the
   counter, so it can try a few more PINs after each login; do not choose one that
   can be guessed, such as a birthday.
+- **The same malware and passkeys.** It can open the PIN window for a website of
+  its choice, or imitate it. Look at the website's name before you type the PIN.
+  Which websites have a passkey is readable in `~/.local/share/linux-pin-tpm`.
+- **Other people at the same computer.** The system gives security keys to whoever
+  sits at the screen. After switching users, the other one can ask your security
+  key too, though not without your PIN.
 - **An unencrypted disk.** Whoever takes it out can read the files and change the
   system.
 - **The moment of enrollment.** If something else sits in the TPM's place when the

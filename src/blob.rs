@@ -4,6 +4,7 @@ use crate::{
 };
 
 const MAGIC: &[u8; 4] = b"LPT3";
+const PASSKEY_MAGIC: &[u8; 4] = b"LPK1";
 
 /// The TPM key as stored on disk. The private part is encrypted by the TPM.
 ///
@@ -42,30 +43,60 @@ impl Kdf {
     }
 }
 
-impl KeyBlob {
+/// A website's key. The TPM encrypts the private part and uses the key only
+/// after the PIN key it names in its policy was authorized with the PIN. So the
+/// user may keep this file: it is worth nothing without the TPM and the PIN.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Passkey {
+    pub(crate) public: Vec<u8>,
+    pub(crate) private: Vec<u8>,
+}
+
+impl Passkey {
     pub fn to_bytes(&self) -> Vec<u8> {
-        let mut out = MAGIC.to_vec();
-        for part in [&self.parent, &self.public, &self.private, &self.kdf.to_bytes()] {
-            let len = u16::try_from(part.len()).expect("TPM structures fit in u16");
-            out.extend(len.to_be_bytes());
-            out.extend(part);
-        }
-        out
+        join(PASSKEY_MAGIC, &[&self.public, &self.private])
     }
 
     pub fn from_bytes(data: &[u8]) -> Result<Self> {
-        let mut rest = data.strip_prefix(MAGIC).ok_or(Error::BadKeyFile)?;
-        let mut next = || -> Result<Vec<u8>> {
-            let (len, tail) = rest.split_first_chunk::<2>().ok_or(Error::BadKeyFile)?;
-            let (part, tail) =
-                tail.split_at_checked(u16::from_be_bytes(*len).into()).ok_or(Error::BadKeyFile)?;
-            rest = tail;
-            Ok(part.to_vec())
-        };
-        let (parent, public, private, kdf) = (next()?, next()?, next()?, next()?);
-        if parent.is_empty() || public.is_empty() || private.is_empty() || !rest.is_empty() {
-            return Err(Error::BadKeyFile);
-        }
+        let [public, private] = split(PASSKEY_MAGIC, data)?;
+        Ok(Passkey { public, private })
+    }
+}
+
+fn join(magic: &[u8], parts: &[&[u8]]) -> Vec<u8> {
+    let mut out = magic.to_vec();
+    for part in parts {
+        let len = u16::try_from(part.len()).expect("TPM structures fit in u16");
+        out.extend(len.to_be_bytes());
+        out.extend(*part);
+    }
+    out
+}
+
+fn split<const N: usize>(magic: &[u8], data: &[u8]) -> Result<[Vec<u8>; N]> {
+    let mut rest = data.strip_prefix(magic).ok_or(Error::BadKeyFile)?;
+    let mut parts = [const { Vec::new() }; N];
+    for part in &mut parts {
+        let (len, tail) = rest.split_first_chunk::<2>().ok_or(Error::BadKeyFile)?;
+        let (bytes, tail) =
+            tail.split_at_checked(u16::from_be_bytes(*len).into()).ok_or(Error::BadKeyFile)?;
+        *part = bytes.to_vec();
+        rest = tail;
+    }
+    if rest.is_empty() && parts.iter().all(|p| !p.is_empty()) {
+        Ok(parts)
+    } else {
+        Err(Error::BadKeyFile)
+    }
+}
+
+impl KeyBlob {
+    pub fn to_bytes(&self) -> Vec<u8> {
+        join(MAGIC, &[&self.parent, &self.public, &self.private, &self.kdf.to_bytes()])
+    }
+
+    pub fn from_bytes(data: &[u8]) -> Result<Self> {
+        let [parent, public, private, kdf] = split(MAGIC, data)?;
         let kdf = Kdf::from_bytes(&kdf).ok_or(Error::BadKeyFile)?;
         Ok(KeyBlob { parent, public, private, kdf })
     }

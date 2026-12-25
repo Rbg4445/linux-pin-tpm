@@ -1,22 +1,24 @@
 use crate::{
-    Error, KeyBlob, Pin, Result,
+    Error, KeyBlob, Passkey, Pin, Result,
     blob::Kdf,
     pinkdf::{self, Params},
 };
 use p256::ecdsa::{Signature as P256Signature, VerifyingKey, signature::hazmat::PrehashVerifier};
+use sha2::{Digest as _, Sha256};
 use std::str::FromStr;
 use tss_esapi::{
     Context, TctiNameConf,
     attributes::{ObjectAttributesBuilder, SessionAttributesBuilder},
     constants::{
         CapabilityType, PropertyTag, SessionType,
-        tss::{TPM2_RH_NULL, TPM2_ST_HASHCHECK},
+        tss::{TPM2_ALG_SHA256, TPM2_CC_PolicySecret, TPM2_RH_NULL, TPM2_ST_HASHCHECK},
     },
     handles::{KeyHandle, ObjectHandle, SessionHandle},
     interface_types::{
         algorithm::{HashingAlgorithm, PublicAlgorithm},
         ecc::EccCurve,
         resource_handles::Hierarchy,
+        session_handles::PolicySession,
     },
     structures::{
         Auth, CapabilityData, Digest, EccPoint, EccScheme, HashScheme, Private, Public,
@@ -137,6 +139,99 @@ impl Engine {
         if is_valid(&enrolled, &challenge, &signature) { Ok(()) } else { Err(Error::WrongTpm) }
     }
 
+    /// Creates a key for a website that works only with the PIN of `pin_key`.
+    /// Returns its public point, x and y, as well.
+    pub fn create_passkey(&mut self, pin_key: &KeyBlob) -> Result<(Passkey, [u8; 64])> {
+        let policy = pin_policy(&pin_key.public);
+        self.with_parent(Some(&pin_key.parent), |ctx, parent, _| {
+            let key = ctx.create(parent, passkey_template(&policy)?, None, None, None, None)?;
+            let point = point(&key.out_public).ok_or(Error::WrongTpm)?;
+            let passkey = Passkey {
+                public: key.out_public.marshall()?,
+                private: key.out_private.value().to_vec(),
+            };
+            Ok((passkey, point))
+        })
+    }
+
+    /// Signs with a website's key. The TPM itself insists on the PIN.
+    pub fn sign_with_passkey(
+        &mut self,
+        uid: u32,
+        pin_key: &KeyBlob,
+        pin: &Pin,
+        passkey: &Passkey,
+        digest: &[u8; 32],
+    ) -> Result<[u8; 64]> {
+        let (pin_public, pin_private) = pin_key.key()?;
+        let public = Public::unmarshall(&passkey.public).map_err(|_| Error::BadKeyFile)?;
+        let private =
+            Private::try_from(passkey.private.as_slice()).map_err(|_| Error::BadKeyFile)?;
+        let Public::Ecc { auth_policy, .. } = &public else {
+            return Err(Error::BadKeyFile);
+        };
+        if auth_policy.value() != pin_policy(&pin_key.public) {
+            return Err(Error::StalePasskey);
+        }
+        let expected = verifying_key(&public).ok_or(Error::BadKeyFile)?;
+        let auth = auth(uid, pin, &pin_key.kdf)?;
+
+        let signature = self.with_parent(Some(&pin_key.parent), |ctx, parent, _| {
+            with_policy_session(ctx, |ctx, policy| {
+                let key = ctx.load(parent, pin_private, pin_public)?;
+                let result = ctx.tr_set_auth(key.into(), auth).and_then(|()| {
+                    ctx.policy_secret(
+                        policy,
+                        ObjectHandle::from(key).into(),
+                        Default::default(),
+                        Default::default(),
+                        Default::default(),
+                        None,
+                    )
+                });
+                // At once: some TPMs have room for three keys only.
+                let flushed = ctx.flush_context(key.into());
+                result?;
+                flushed?;
+
+                let key = ctx.load(parent, private, public)?;
+                let result = ctx.execute_with_session(Some(policy.into()), |ctx| {
+                    sign(ctx, key, Auth::default(), digest)
+                });
+                let flushed = ctx.flush_context(key.into());
+                let signature = result?;
+                flushed?;
+                Ok(signature)
+            })
+        })?;
+        if !is_valid(&expected, digest, &signature) {
+            return Err(Error::WrongTpm);
+        }
+        let Signature::EcDsa(signature) = signature else {
+            return Err(Error::WrongTpm);
+        };
+        join_numbers(signature.signature_r().value(), signature.signature_s().value())
+            .ok_or(Error::WrongTpm)
+    }
+
+    /// For the tests: tries to use the key the way a thief would.
+    #[doc(hidden)]
+    pub fn sign_with_passkey_but_no_pin(&mut self, pin_key: &KeyBlob, key: &Passkey) -> Result<()> {
+        let public = Public::unmarshall(&key.public)?;
+        let private = Private::try_from(key.private.as_slice())?;
+        self.with_parent(Some(&pin_key.parent), |ctx, parent, _| {
+            let key = ctx.load(parent, private, public)?;
+            let plain = sign(ctx, key, Auth::default(), &[7; 32]);
+            let policy = with_policy_session(ctx, |ctx, policy| {
+                ctx.execute_with_session(Some(policy.into()), |ctx| {
+                    sign(ctx, key, Auth::default(), &[7; 32])
+                })
+            });
+            ctx.flush_context(key.into())?;
+            plain.or(policy).map(|_| ())
+        })
+    }
+
     pub fn lockout_status(&mut self) -> Result<LockoutStatus> {
         Ok(LockoutStatus {
             failed_attempts: self.property(PropertyTag::LockoutCounter)?,
@@ -235,6 +330,67 @@ fn with_session<T>(
     Ok(value)
 }
 
+fn with_policy_session<T>(
+    ctx: &mut Context,
+    f: impl FnOnce(&mut Context, PolicySession) -> Result<T>,
+) -> Result<T> {
+    let session = ctx
+        .execute_without_session(|ctx| {
+            ctx.start_auth_session(
+                None,
+                None,
+                None,
+                SessionType::Policy,
+                SymmetricDefinition::AES_128_CFB,
+                HashingAlgorithm::Sha256,
+            )
+        })?
+        .ok_or_else(|| Error::Io(std::io::Error::other("TPM returned no session")))?;
+    let result = PolicySession::try_from(session).map_err(Error::from).and_then(|p| f(ctx, p));
+    let flushed = ctx.flush_context(ObjectHandle::from(SessionHandle::from(session)));
+    let value = result?;
+    flushed?;
+    Ok(value)
+}
+
+/// "Whoever knows the auth value of this key": the digest that the TPM arrives
+/// at after TPM2_PolicySecret with it. The key keeps its name when the PIN
+/// changes, and loses it for good when root sets a new PIN.
+fn pin_policy(pin_public: &[u8]) -> [u8; 32] {
+    let update = Sha256::new()
+        .chain_update([0; 32])
+        .chain_update(TPM2_CC_PolicySecret.to_be_bytes())
+        .chain_update(TPM2_ALG_SHA256.to_be_bytes())
+        .chain_update(Sha256::digest(pin_public))
+        .finalize();
+    // A second round for the policy reference, which is empty.
+    Sha256::digest(update).into()
+}
+
+/// Has no auth value of its own; the policy is the only way to use it.
+fn passkey_template(policy: &[u8]) -> Result<Public> {
+    let attributes = ObjectAttributesBuilder::new()
+        .with_fixed_tpm(true)
+        .with_fixed_parent(true)
+        .with_sensitive_data_origin(true)
+        .with_user_with_auth(false)
+        .with_admin_with_policy(true)
+        .with_sign_encrypt(true)
+        .build()?;
+    let scheme = EccScheme::EcDsa(HashScheme::new(HashingAlgorithm::Sha256));
+    Ok(PublicBuilder::new()
+        .with_public_algorithm(PublicAlgorithm::Ecc)
+        .with_name_hashing_algorithm(HashingAlgorithm::Sha256)
+        .with_object_attributes(attributes)
+        .with_auth_policy(Digest::try_from(policy)?)
+        .with_ecc_parameters(
+            PublicEccParametersBuilder::new_unrestricted_signing_key(scheme, EccCurve::NistP256)
+                .build()?,
+        )
+        .with_ecc_unique_identifier(EccPoint::default())
+        .build()?)
+}
+
 fn sign(ctx: &mut Context, key: KeyHandle, auth: Auth, digest: &[u8]) -> Result<Signature> {
     ctx.tr_set_auth(key.into(), auth)?;
     let no_ticket = TPMT_TK_HASHCHECK {
@@ -253,14 +409,24 @@ fn pad(number: &[u8]) -> Option<[u8; 32]> {
     Some(out)
 }
 
-fn verifying_key(public: &Public) -> Option<VerifyingKey> {
+fn join_numbers(a: &[u8], b: &[u8]) -> Option<[u8; 64]> {
+    let mut out = [0; 64];
+    out[..32].copy_from_slice(&pad(a)?);
+    out[32..].copy_from_slice(&pad(b)?);
+    Some(out)
+}
+
+fn point(public: &Public) -> Option<[u8; 64]> {
     let Public::Ecc { unique, .. } = public else {
         return None;
     };
-    let mut point = vec![4]; // uncompressed
-    point.extend(pad(unique.x().value())?);
-    point.extend(pad(unique.y().value())?);
-    VerifyingKey::from_sec1_bytes(&point).ok()
+    join_numbers(unique.x().value(), unique.y().value())
+}
+
+fn verifying_key(public: &Public) -> Option<VerifyingKey> {
+    let mut uncompressed = vec![4];
+    uncompressed.extend(point(public)?);
+    VerifyingKey::from_sec1_bytes(&uncompressed).ok()
 }
 
 fn is_valid(key: &VerifyingKey, digest: &[u8], signature: &Signature) -> bool {

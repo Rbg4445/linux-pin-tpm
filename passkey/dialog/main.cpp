@@ -1,0 +1,69 @@
+// SPDX-License-Identifier: MIT OR Apache-2.0
+// Shows Passkey.qml. Lines from standard input become `bridge.message`, and
+// `bridge.answer` goes to standard output. Knows nothing about their meaning.
+#include <QFile>
+#include <QGuiApplication>
+#include <QQmlApplicationEngine>
+#include <QQmlContext>
+#include <QQmlPropertyMap>
+#include <QSocketNotifier>
+#include <QWindow>
+#include <sys/prctl.h>
+#include <unistd.h>
+
+// The plain constructor is deprecated, and its successor is too new for most.
+struct Bridge : QQmlPropertyMap {
+    Bridge() : QQmlPropertyMap(this, nullptr) {}
+};
+
+int main(int argc, char **argv)
+{
+    // Neither a core file nor another program of the user may show the PIN.
+    if (prctl(PR_SET_DUMPABLE, 0) != 0)
+        return 1;
+    QGuiApplication app(argc, argv);
+    app.setDesktopFileName(QStringLiteral("linux-pin-tpm-passkey"));
+
+    Bridge bridge;
+    bridge.insert(QStringLiteral("message"), QString());
+    bridge.insert(QStringLiteral("answer"), QString());
+    QObject::connect(&bridge, &QQmlPropertyMap::valueChanged, &app, [&](const QString &key, const QVariant &value) {
+        const QByteArray line = value.toString().toUtf8() + '\n';
+        if (key != QLatin1String("answer") || line.size() == 1)
+            return;
+        if (write(STDOUT_FILENO, line.constData(), line.size()) != line.size())
+            app.quit();
+        // So that the same answer counts as a change the next time.
+        bridge.insert(QStringLiteral("answer"), QString());
+    });
+
+    QQmlApplicationEngine engine;
+    engine.rootContext()->setContextProperty(QStringLiteral("bridge"), &bridge);
+    engine.load(QUrl(QStringLiteral("qrc:/Passkey.qml")));
+    if (engine.rootObjects().isEmpty())
+        return 1;
+
+    QByteArray pending;
+    QSocketNotifier input(STDIN_FILENO, QSocketNotifier::Read);
+    QObject::connect(&input, &QSocketNotifier::activated, &app, [&] {
+        char buffer[4096];
+        const ssize_t got = read(STDIN_FILENO, buffer, sizeof buffer);
+        if (got <= 0) {
+            // The agent left. What is on the screen may stay until it is read.
+            input.setEnabled(false);
+            return;
+        }
+        pending.append(buffer, got);
+        for (qsizetype end; (end = pending.indexOf('\n')) >= 0; pending.remove(0, end + 1)) {
+            // `insert` would not tell QML; assigning through the map does not either.
+            const QString message = QString::fromUtf8(pending.first(end));
+            bridge.insert(QStringLiteral("message"), message);
+            Q_EMIT bridge.valueChanged(QStringLiteral("message"), message);
+        }
+        if (auto *window = qobject_cast<QWindow *>(engine.rootObjects().constFirst()); !window->isVisible()) {
+            window->show();
+            window->requestActivate();
+        }
+    });
+    return app.exec();
+}

@@ -13,6 +13,8 @@ BOX=org.linux_pin_tpm.lockscreen
 KWIN=/etc/systemd/user/plasma-kwin_wayland.service.d/linux-pin-tpm.conf
 MODULE=pam_linux_pin_tpm.so
 TPM=/dev/tpmrm0
+UHID_UNIT=/etc/systemd/system/linux-pin-tpm-uhid.service
+AGENT_UNIT=/etc/systemd/user/linux-pin-tpm-passkey.service
 MARK='# linux-pin-tpm: the next line offers the PIN; setup.sh removes both'
 # The dash: say nothing if the module is missing.
 LINE="-auth sufficient $MODULE"
@@ -26,6 +28,8 @@ usage: ./setup.sh <command>
                       KDE screen; run it again to update
   enable  sudo|kde    use the PIN there
   disable sudo|kde    use only the password there
+  enable  passkey     offer passkeys behind the PIN to browsers (experimental)
+  disable passkey     stop that; the passkeys stay in ~/.local/share/linux-pin-tpm
   uninstall           undo everything and delete all PINs
   status              show what is in use
 
@@ -118,6 +122,35 @@ disable() {
     say "$1 uses only the password"
 }
 
+enable_passkey() {
+    local file
+    [ -S /run/linux-pin-tpm/socket ] || die "not installed yet; run ./setup.sh install"
+    for file in linux-pin-tpm-uhid linux-pin-tpm-passkey linux-pin-tpm-dialog; do
+        [ -e "target/release/$file" ] || die "not built yet; run this as your normal user"
+    done
+    # A daemon from before passkeys does not know what the others ask of it.
+    [ "$(sha256sum <target/release/linux-pin-tpmd)" = "$(sha256sum <$BIN/linux-pin-tpmd)" ] || die "update first: ./setup.sh install"
+    for file in linux-pin-tpm-uhid linux-pin-tpm-passkey linux-pin-tpm-dialog; do
+        put 755 "target/release/$file" "$BIN/$file"
+    done
+    put 644 dist/linux-pin-tpm-uhid.service $UHID_UNIT
+    put 644 dist/linux-pin-tpm-passkey.service $AGENT_UNIT
+    systemctl daemon-reload
+    systemctl enable --quiet linux-pin-tpm-uhid
+    systemctl restart linux-pin-tpm-uhid
+    systemctl --global enable --quiet linux-pin-tpm-passkey
+    say "browsers can use passkeys with the PIN after you log out and in again"
+}
+
+disable_passkey() {
+    [ -e $UHID_UNIT ] || return 0
+    systemctl --global disable --quiet linux-pin-tpm-passkey || true
+    systemctl disable --quiet --now linux-pin-tpm-uhid || true
+    rm -f $UHID_UNIT $AGENT_UNIT $BIN/linux-pin-tpm-uhid $BIN/linux-pin-tpm-passkey $BIN/linux-pin-tpm-dialog
+    systemctl daemon-reload
+    say "browsers no longer see passkeys from here"
+}
+
 install_box() {
     local new
     [ -e "$SHELLS/org.kde.plasma.desktop/contents/lockscreen/LockScreen.qml" ] || return 1
@@ -176,6 +209,7 @@ do_install() {
 }
 
 do_uninstall() {
+    disable_passkey
     disable sudo
     disable kde
     # A "required" line someone added by hand would lock them out.
@@ -204,6 +238,7 @@ do_status() {
     for service in kde sudo; do
         enabled $service && say "$service: PIN or password" || say "$service: password only"
     done
+    systemctl is-active --quiet linux-pin-tpm-uhid && say "passkeys: offered to browsers" || say "passkeys: off"
     [ ! -x $BIN/linux-pin-tpm ] || $BIN/linux-pin-tpm status || true
 }
 
@@ -211,7 +246,7 @@ cd "$(dirname "$(readlink -f "$0")")"
 command=${1:-}
 case $command in
     install | uninstall) [ $# = 1 ] || usage ;;
-    enable | disable) [ $# = 2 ] || usage; pam_file "$2" >/dev/null ;;
+    enable | disable) [ $# = 2 ] || usage; [ "$2" = passkey ] || pam_file "$2" >/dev/null ;;
     status) do_status; exit ;;
     *) usage ;;
 esac
@@ -219,6 +254,10 @@ esac
 if [ "$(id -u)" != 0 ]; then
     # Not as root: building runs code from all dependencies.
     [ "$command" != install ] || cargo build --release --locked --workspace
+    if [ "$command ${2:-}" = "enable passkey" ]; then
+        cargo build --release --locked --workspace
+        passkey/dialog/build.sh target/release/linux-pin-tpm-dialog
+    fi
     exec sudo -- "$(readlink -f "$0")" "$@"
 fi
 
@@ -229,5 +268,5 @@ exec 9>/run/linux-pin-tpm-setup.lock
 flock -n 9 || die "setup.sh is already running"
 case $command in
     install | uninstall) "do_$command" ;;
-    *) "$command" "$2" ;;
+    *) if [ "$2" = passkey ]; then "${command}_passkey"; else "$command" "$2"; fi ;;
 esac

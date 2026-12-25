@@ -1,5 +1,5 @@
 use crate::{
-    Engine, Error, KeyBlob, Op, Pin, Reply, Request, Result, Status, TpmSource,
+    Engine, Error, KeyBlob, Op, Passkey, Pin, Reply, Request, Result, Status, TpmSource,
     pinkdf::Params,
     pinlock::{PinLock, PinLockError},
     store::Store,
@@ -45,6 +45,50 @@ impl Service {
         Reply { status, attempts_left }
     }
 
+    /// Requests about passkeys. Only the user's own, and that includes root:
+    /// whoever sets PINs must not be able to sign in to websites as others.
+    pub fn handle_passkey(&mut self, caller: u32, req: &Request, data: &[u8]) -> (Reply, Vec<u8>) {
+        if caller != req.uid {
+            return (Reply { status: Status::Denied, attempts_left: 0 }, Vec::new());
+        }
+        let (status, answer) = self.run_passkey(req, data).unwrap_or_else(|e| {
+            eprintln!("request {:?} for uid {} failed: {e}", req.op, req.uid);
+            let status = match e {
+                Error::WrongTpm => Status::WrongTpm,
+                Error::StalePasskey => Status::StalePasskey,
+                Error::BadKeyFile => Status::Invalid,
+                _ => Status::Failed,
+            };
+            (status, Vec::new())
+        });
+        (Reply { status, attempts_left: self.attempts_left(req.uid).unwrap_or(0) }, answer)
+    }
+
+    fn run_passkey(&mut self, req: &Request, data: &[u8]) -> Result<(Status, Vec<u8>)> {
+        let Some(key) = self.store.key(req.uid)? else {
+            return Ok((Status::NotEnrolled, Vec::new()));
+        };
+        // Counts wrong PINs, for passkeys and logins together.
+        let status = self.check(req.uid, &key, req.pin.as_ref())?;
+        let (Status::Ok, Some(pin)) = (status, &req.pin) else {
+            return Ok((status, Vec::new()));
+        };
+        match req.op {
+            Op::PasskeyCreate if data.is_empty() => {
+                let (passkey, point) = self.engine()?.create_passkey(&key)?;
+                Ok((Status::Ok, [&point[..], &passkey.to_bytes()].concat()))
+            }
+            Op::PasskeySign => {
+                let (digest, passkey) = data.split_first_chunk().ok_or(Error::BadKeyFile)?;
+                let passkey = Passkey::from_bytes(passkey)?;
+                let signature =
+                    self.engine()?.sign_with_passkey(req.uid, &key, pin, &passkey, digest)?;
+                Ok((Status::Ok, signature.to_vec()))
+            }
+            _ => Ok((Status::Invalid, Vec::new())),
+        }
+    }
+
     fn run(&mut self, caller: u32, req: &Request) -> Result<Status> {
         let root = caller == 0;
         if !root && (caller != req.uid || matches!(req.op, Op::Reset | Op::Remove)) {
@@ -81,6 +125,7 @@ impl Service {
                 self.store.set_record(req.uid, None)?;
                 Ok(Status::Ok)
             }
+            Op::PasskeyCreate | Op::PasskeySign => Ok(Status::Invalid),
             Op::Reset => {
                 self.store.set_record(req.uid, None)?;
                 Ok(Status::Ok)

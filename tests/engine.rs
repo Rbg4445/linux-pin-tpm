@@ -161,3 +161,40 @@ fn a_new_pin_is_only_given_to_the_same_tpm() {
     engine.verify(UID, &changed, &new).unwrap();
     assert!(matches!(engine.verify(UID, &changed, &old), Err(Error::WrongPin)));
 }
+
+#[test]
+fn a_passkey_works_only_with_its_pin() {
+    let tpm = Swtpm::start();
+    let mut engine = tpm.engine();
+    tpm_max_tries(&tpm, &mut engine);
+    let blob = engine.enroll(UID, &pin("493817"), None).unwrap();
+    let (passkey, _) = engine.create_passkey(&blob).unwrap();
+    let digest = [7; 32];
+    // More often than the TPM has slots.
+    for _ in 0..5 {
+        engine.sign_with_passkey(UID, &blob, &pin("493817"), &passkey, &digest).unwrap();
+        let wrong = engine.sign_with_passkey(UID, &blob, &pin("493818"), &passkey, &digest);
+        assert!(matches!(wrong, Err(Error::WrongPin)), "{wrong:?}");
+    }
+    assert_eq!(engine.lockout_status().unwrap().failed_attempts, 5);
+
+    // The user's own change of the PIN keeps the passkey.
+    let changed = engine.change_pin(UID, &blob, &pin("493817"), &pin("580264")).unwrap();
+    engine.sign_with_passkey(UID, &changed, &pin("580264"), &passkey, &digest).unwrap();
+
+    // A PIN from root does not, or root could sign in to websites as the user.
+    let fresh = engine.enroll(UID, &pin("580264"), Some(&changed)).unwrap();
+    let stale = engine.sign_with_passkey(UID, &fresh, &pin("580264"), &passkey, &digest);
+    assert!(matches!(stale, Err(Error::StalePasskey)), "{stale:?}");
+}
+
+/// Not even a program with the TPM device in hand gets around the PIN.
+#[test]
+fn the_tpm_itself_refuses_a_passkey_without_the_pin() {
+    let tpm = Swtpm::start();
+    let mut engine = tpm.engine();
+    let blob = engine.enroll(UID, &pin("493817"), None).unwrap();
+    let (passkey, _) = engine.create_passkey(&blob).unwrap();
+    let refused = engine.sign_with_passkey_but_no_pin(&blob, &passkey);
+    assert!(matches!(refused, Err(Error::Tpm(_))), "{refused:?}");
+}

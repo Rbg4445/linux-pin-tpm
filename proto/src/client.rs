@@ -1,4 +1,4 @@
-use crate::{REPLY_LEN, REQUEST_LEN, Reply, Request, read_message};
+use crate::{REPLY_LEN, REQUEST_LEN, Reply, Request, append_data, read_data, read_message};
 use rustix::net::{
     AddressFamily, SendFlags, SocketAddrUnix, SocketFlags, SocketType, connect, send, socket_with,
 };
@@ -19,6 +19,33 @@ pub const DEFAULT_SOCKET: &str = "/run/linux-pin-tpm/socket";
 /// Runs inside sudo and the lock screen: it must neither block nor raise a
 /// signal, whatever state the daemon is in.
 pub fn call(socket: &Path, req: &Request, timeout: Duration) -> io::Result<Reply> {
+    let mut data = Zeroizing::new([0; REQUEST_LEN]);
+    req.encode(&mut data);
+    exchange(socket, &data[..], timeout).map(|(reply, ..)| reply)
+}
+
+/// The same for requests about passkeys, which carry data both ways.
+pub fn call_with_data(
+    socket: &Path,
+    req: &Request,
+    data: &[u8],
+    timeout: Duration,
+) -> io::Result<(Reply, Vec<u8>)> {
+    let mut head = Zeroizing::new([0; REQUEST_LEN]);
+    req.encode(&mut head);
+    // Large enough from the start: growing would leave a copy of the PIN.
+    let mut message = Zeroizing::new(Vec::with_capacity(REQUEST_LEN + 2 + data.len()));
+    message.extend_from_slice(&head[..]);
+    append_data(&mut message, data);
+    let (reply, stream, left) = exchange(socket, &message, timeout)?;
+    Ok((reply, read_data(&stream, left)?))
+}
+
+fn exchange(
+    socket: &Path,
+    message: &[u8],
+    timeout: Duration,
+) -> io::Result<(Reply, UnixStream, Duration)> {
     // A blocking connect waits without limit while the daemon's queue is full.
     let fd = socket_with(
         AddressFamily::UNIX,
@@ -36,16 +63,15 @@ pub fn call(socket: &Path, req: &Request, timeout: Duration) -> io::Result<Reply
     }
     // The request fits any socket buffer, so this does not wait. Without
     // NOSIGNAL, a daemon that just went away would kill us with SIGPIPE.
-    let mut data = Zeroizing::new([0; REQUEST_LEN]);
-    req.encode(&mut data);
-    if send(&fd, &data[..], SendFlags::NOSIGNAL)? != data.len() {
+    if send(&fd, message, SendFlags::NOSIGNAL)? != message.len() {
         return Err(io::ErrorKind::WriteZero.into());
     }
     let stream = UnixStream::from(fd);
     stream.set_nonblocking(false)?;
     let mut reply = [0; REPLY_LEN];
     read_message(&stream, &mut reply, deadline.saturating_duration_since(Instant::now()))?;
-    Reply::decode(reply).ok_or_else(|| io::ErrorKind::InvalidData.into())
+    let reply = Reply::decode(reply).ok_or(io::ErrorKind::InvalidData)?;
+    Ok((reply, stream, deadline.saturating_duration_since(Instant::now())))
 }
 
 #[cfg(test)]

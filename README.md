@@ -90,9 +90,21 @@ By hand:
 
 What it protects against and what it does not: [SECURITY.md](SECURITY.md).
 
+## Passkeys (first version)
+
+`./setup.sh enable passkey` shows browsers a security key that lives in the TPM.
+A window asks for your PIN, and the TPM itself refuses to sign without it. This
+also needs a C++ compiler and Qt 6. So far it was only tried with Chromium on a
+demo site, in the same test setup as the rest.
+
+- Keep another way to sign in everywhere. The passkeys cannot be copied or backed
+  up. They are lost with the TPM, when the PIN is removed, and when `root` sets a
+  new one. Changing the PIN yourself keeps them.
+- Websites see a security key, not a built-in one. Some may not accept it.
+
 ## Roadmap
 
-Testing on real TPM chips, an Arch package, the PIN at boot, passkeys.
+Testing on real TPM chips and real websites, an Arch package, the PIN at boot.
 
 ## License
 

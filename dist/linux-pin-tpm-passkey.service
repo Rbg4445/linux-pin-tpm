@@ -1,0 +1,14 @@
+[Unit]
+Description=Passkeys behind the TPM PIN (experimental)
+PartOf=graphical-session.target
+After=graphical-session.target
+
+[Service]
+ExecStart=/usr/local/bin/linux-pin-tpm-passkey
+Restart=always
+RestartSec=2
+LimitCORE=0
+NoNewPrivileges=yes
+
+[Install]
+WantedBy=graphical-session.target

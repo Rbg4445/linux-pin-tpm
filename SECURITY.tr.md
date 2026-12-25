@@ -28,6 +28,10 @@
    kendi kopyalarını silmediği için bu, servis dosyasındaki `GLIBC_TUNABLES`
    satırına bağlıdır; satırı kaldırmayın. KDE'nin kilit ekranı ise yazılanı kendi
    belleğinden silmez; şifre için de öyledir.
+9. TPM bir passkey ile ancak aynı kullanıcının PIN'i girilince imza atar. `root`
+   yeni PIN koyarak imza alamaz; bu, passkey'leri kullanılmaz yapar.
+10. Kullanıcılar, klavye de oluşturabilen `/dev/uhid` dosyasını almaz.
+    `linux-pin-tpm-uhid` herkese yalnızca bir güvenlik anahtarı oluşturur.
 
 ## Korumadıkları
 
@@ -35,6 +39,12 @@
   yerel oturum koşulunu aşabilir. Şifre için de aynısı geçerlidir. Doğru PIN
   sayacı sıfırladığı için, her girişin ardından birkaç deneme daha yapabilir;
   doğum günü gibi tahmin edilebilir PIN'ler seçmeyin.
+- **Aynı kötü amaçlı program ve passkey.** İstediği site için PIN penceresini
+  açabilir ya da taklit edebilir. PIN'i yazmadan önce site adına bakın. Hangi
+  sitelerde passkey olduğu `~/.local/share/linux-pin-tpm` içinde okunabilir.
+- **Aynı bilgisayardaki başkaları.** Sistem, güvenlik anahtarlarını ekran başındaki
+  kullanıcıya verir. Kullanıcı değiştirince diğeri de anahtarınıza istek
+  gönderebilir, ama PIN'iniz olmadan imza alamaz.
 - **Şifresiz disk.** Diski söken biri dosyaları okuyabilir ve sistemi değiştirebilir.
 - **Kayıt anı.** İlk PIN tanımlanırken TPM'in yerinde başka bir şey varsa
   anlaşılmaz.

@@ -1,5 +1,7 @@
 use crate::{Service, store::Store, turns::Turns};
-use linux_pin_tpm_proto::{REQUEST_LEN, Reply, Request, Status, read_message};
+use linux_pin_tpm_proto::{
+    REQUEST_LEN, Reply, Request, Status, append_data, read_data, read_message,
+};
 use std::{
     collections::HashMap,
     fs, io,
@@ -91,7 +93,7 @@ pub fn serve(service: Service, socket: &Path, stuck_after: Duration) -> io::Resu
             worker.release(account);
             // Errors here are the client's: it left, stalled or sent garbage.
             if let Ok(reply) = reply {
-                let _ = (&stream).write_all(&reply.encode());
+                let _ = (&stream).write_all(&reply);
             }
         });
         if let Err(e) = spawned {
@@ -131,23 +133,32 @@ impl Shared {
         }
     }
 
-    fn answer(&self, stream: &UnixStream, uid: u32) -> io::Result<Reply> {
+    fn answer(&self, stream: &UnixStream, uid: u32) -> io::Result<Vec<u8>> {
         stream.set_write_timeout(Some(READ_TIMEOUT))?;
         let mut data = Zeroizing::new([0; REQUEST_LEN]);
         read_message(stream, &mut data[..], READ_TIMEOUT)?;
         Ok(match Request::decode(&data) {
             Some(req) => {
+                let has_data = req.op.has_data();
+                let data = if has_data { read_data(stream, READ_TIMEOUT)? } else { Vec::new() };
                 // Root mostly asks for the user who runs sudo.
                 let who = if uid == 0 { req.uid } else { self.account(uid) };
                 let _turn =
                     self.turns.wait(who, TURN_TIMEOUT).ok_or(io::ErrorKind::ResourceBusy)?;
                 let mut service = self.service.lock().unwrap();
                 *self.busy_since.lock().unwrap() = Some(Instant::now());
-                let reply = service.handle(uid, &req);
+                let reply = if has_data {
+                    let (reply, data) = service.handle_passkey(uid, &req, &data);
+                    let mut message = reply.encode().to_vec();
+                    append_data(&mut message, &data);
+                    message
+                } else {
+                    service.handle(uid, &req).encode().to_vec()
+                };
                 *self.busy_since.lock().unwrap() = None;
                 reply
             }
-            None => Reply { status: Status::Invalid, attempts_left: 0 },
+            None => Reply { status: Status::Invalid, attempts_left: 0 }.encode().to_vec(),
         })
     }
 }

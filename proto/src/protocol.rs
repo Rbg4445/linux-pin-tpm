@@ -11,6 +11,8 @@ const VERSION: u8 = 3;
 const PIN_FIELD: usize = 1 + 12;
 pub const REQUEST_LEN: usize = 2 + 4 + 2 * PIN_FIELD;
 pub const REPLY_LEN: usize = 2;
+/// Data that follows the messages about passkeys, after its length (u16).
+pub const MAX_DATA: usize = 1024;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Op {
@@ -24,6 +26,19 @@ pub enum Op {
     Reset = 4,
     /// Delete the PIN. Root only.
     Remove = 5,
+    /// Create a key for a website. Needs the `pin`, only for the caller.
+    /// The reply carries the public key (x and y) and the key's blob.
+    PasskeyCreate = 6,
+    /// Sign with such a key. The request carries a 32-byte digest and the blob,
+    /// the reply the signature (r and s).
+    PasskeySign = 7,
+}
+
+impl Op {
+    /// Whether data follows the request and the reply.
+    pub fn has_data(self) -> bool {
+        matches!(self, Op::PasskeyCreate | Op::PasskeySign)
+    }
 }
 
 #[derive(Debug)]
@@ -51,6 +66,8 @@ pub enum Status {
     WeakPin = 8,
     /// The TPM is not the one that holds the key.
     WrongTpm = 9,
+    /// The passkey belongs to a PIN that no longer exists.
+    StalePasskey = 10,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -86,6 +103,8 @@ impl Request {
             3 => Op::Status,
             4 => Op::Reset,
             5 => Op::Remove,
+            6 => Op::PasskeyCreate,
+            7 => Op::PasskeySign,
             _ => return None,
         };
         let mut pins = data[6..].chunks_exact(PIN_FIELD).map(decode_pin);
@@ -126,10 +145,31 @@ impl Reply {
             7 => Status::Failed,
             8 => Status::WeakPin,
             9 => Status::WrongTpm,
+            10 => Status::StalePasskey,
             _ => return None,
         };
         Some(Reply { status, attempts_left: data[1] })
     }
+}
+
+/// Appends `data` with its length in front.
+pub fn append_data(message: &mut Vec<u8>, data: &[u8]) {
+    let len = u16::try_from(data.len()).expect("data fits in u16");
+    message.extend(len.to_be_bytes());
+    message.extend(data);
+}
+
+pub fn read_data(stream: &UnixStream, timeout: Duration) -> io::Result<Vec<u8>> {
+    let deadline = Instant::now() + timeout;
+    let mut len = [0; 2];
+    read_message(stream, &mut len, timeout)?;
+    let len = usize::from(u16::from_be_bytes(len));
+    if len > MAX_DATA {
+        return Err(io::ErrorKind::InvalidData.into());
+    }
+    let mut data = vec![0; len];
+    read_message(stream, &mut data, deadline.saturating_duration_since(Instant::now()))?;
+    Ok(data)
 }
 
 /// `read_exact` with one deadline for the whole message, so a peer cannot

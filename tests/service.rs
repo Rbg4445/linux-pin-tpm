@@ -186,6 +186,48 @@ fn another_tpm_gets_no_pin_until_root_removes_the_old_one() {
     assert_eq!(verify(&mut s, ALICE, "580264"), Status::Ok);
 }
 
+#[test]
+fn passkeys_go_through_the_socket_and_belong_to_one_user() {
+    let me = my_uid();
+    let (tpm, mut s) = start(32);
+    enroll(&mut s, me, "493817");
+    // Not even root signs for someone else.
+    let create = |p| request(Op::PasskeyCreate, me, Some(p), None);
+    for other in [0, me + 1] {
+        assert_eq!(s.handle_passkey(other, &create("493817"), &[]).0.status, Status::Denied);
+    }
+    let daemon = Daemon::start(&tpm);
+    let call = |req: &Request, data: &[u8]| {
+        client::call_with_data(&daemon.socket, req, data, Duration::from_secs(4)).unwrap()
+    };
+    let (reply, data) = call(&create("111222"), &[]);
+    assert_eq!((reply.status, reply.attempts_left, data.len()), (Status::WrongPin, 4, 0));
+    let (reply, data) = call(&create("493817"), &[]);
+    assert_eq!(reply.status, Status::Ok);
+    let (point, blob) = data.split_at(64);
+
+    let sign = |p| request(Op::PasskeySign, me, Some(p), None);
+    let digest = [9; 32];
+    let message = [&digest[..], blob].concat();
+    let (reply, signature) = call(&sign("493817"), &message);
+    assert_eq!(reply.status, Status::Ok);
+    let key = p256::ecdsa::VerifyingKey::from_sec1_bytes(&[&[4], point].concat()).unwrap();
+    let signature = p256::ecdsa::Signature::from_slice(&signature).unwrap();
+    use p256::ecdsa::signature::hazmat::PrehashVerifier;
+    key.verify_prehash(&digest, &signature).unwrap();
+
+    // Garbage in the place of the key, and wrong PINs, which count together.
+    assert_eq!(call(&sign("493817"), &digest).0.status, Status::Invalid);
+    let mut damaged = message.clone();
+    *damaged.last_mut().unwrap() ^= 1;
+    assert_ne!(call(&sign("493817"), &damaged).0.status, Status::Ok);
+    for _ in 0..MAX_FAILURES {
+        assert_eq!(call(&sign("111222"), &message).0.status, Status::WrongPin);
+    }
+    assert_eq!(call(&sign("493817"), &message).0.status, Status::Blocked);
+    assert_eq!(daemon.verify(me, "493817").unwrap(), Status::Blocked);
+}
+
 struct Daemon {
     child: Child,
     socket: PathBuf,

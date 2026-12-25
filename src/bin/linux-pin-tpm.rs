@@ -96,6 +96,7 @@ fn report(op: Op, reply: Reply) -> ExitCode {
         (Status::Ok, Op::Status) => (0, format!("PIN is set, {left} attempts left")),
         (Status::Ok, Op::Reset) => (0, "failed attempts cleared".into()),
         (Status::Ok, Op::Remove) => (0, "PIN removed".into()),
+        (Status::Ok, Op::PasskeyCreate | Op::PasskeySign) => unreachable!("never sent from here"),
         (Status::WrongPin, _) => (1, format!("wrong PIN, {left} attempts left")),
         (Status::Blocked, _) => (2, "too many wrong PINs; use your password for now".into()),
         (Status::TpmLocked, _) => {
@@ -110,6 +111,7 @@ fn report(op: Op, reply: Reply) -> ExitCode {
             "this is not the TPM the PIN was set on; as root, remove the PIN and set it again"
                 .into(),
         ),
+        (Status::StalePasskey, _) => (3, "that passkey belongs to a PIN that is gone".into()),
         (Status::Failed, _) => (3, "the daemon hit an error; see its log".into()),
     };
     if code == 0 {

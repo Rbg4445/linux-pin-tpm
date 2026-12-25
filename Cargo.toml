@@ -1,5 +1,5 @@
 [workspace]
-members = ["proto", "pam"]
+members = ["proto", "pam", "passkey"]
 
 [workspace.package]
 version = "0.4.0"
@@ -22,6 +22,7 @@ linux-pin-tpm-proto = { path = "proto" }
 p256 = { version = "0.13", default-features = false, features = ["ecdsa"] }
 rpassword = "7"
 rustix = { version = "1", features = ["net", "process", "rand"] }
+sha2 = "0.10"
 tss-esapi = "7"
 zeroize = "1"
 

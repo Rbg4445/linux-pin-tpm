@@ -6,4 +6,7 @@ mod pin;
 mod protocol;
 
 pub use pin::{InvalidPin, Pin};
-pub use protocol::{Op, REPLY_LEN, REQUEST_LEN, Reply, Request, Status, read_message};
+pub use protocol::{
+    MAX_DATA, Op, REPLY_LEN, REQUEST_LEN, Reply, Request, Status, append_data, read_data,
+    read_message,
+};

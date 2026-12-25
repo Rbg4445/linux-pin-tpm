@@ -67,7 +67,7 @@ fn authenticator(name: &str) -> Key {
     let dir = std::env::temp_dir().join(format!("lpt-passkey-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     let ask = FakeUser { account: 0, pins: &["111222", "493817"], seen: Default::default() };
-    Authenticator { keys: FakeKeys, ask, store: Store::new(dir) }
+    Authenticator::new(FakeKeys, ask, Store::new(dir))
 }
 
 fn send(key: &Key, command: u8, request: Vec<(Value, Value)>) -> Result<Value, u8> {
@@ -160,7 +160,7 @@ fn accounts_are_offered_latest_first_and_the_chosen_one_is_used() {
 fn nothing_happens_without_the_right_pin() {
     let mut key = authenticator("pin");
     key.ask.pins = &["111222"];
-    let request = creation("example.com", "ada");
+    let request = creation("example.com", "bob");
     assert_eq!(send(&key, MAKE_CREDENTIAL, request), Err(OPERATION_DENIED));
     assert!(key.store.load().unwrap().is_empty());
     key.ask.pins = &["493817"];
@@ -168,6 +168,15 @@ fn nothing_happens_without_the_right_pin() {
     key.ask.pins = &["111222"];
     let request = sign_in("example.com", &[]);
     assert_eq!(send(&key, GET_ASSERTION, request.clone()), Err(OPERATION_DENIED));
+    // Firefox asks the same again at once. That must not open another window,
+    // but the same a little later must: someone clicked on "Try again".
+    let asked = key.ask.seen.lock().unwrap().len();
+    assert_eq!(send(&key, GET_ASSERTION, request.clone()), Err(KEEPALIVE_CANCEL));
+    assert_eq!(key.ask.seen.lock().unwrap().len(), asked);
+    assert_eq!(send(&key, GET_ASSERTION, request.clone()), Err(OPERATION_DENIED));
+    std::thread::sleep(AT_ONCE);
+    assert_eq!(send(&key, GET_ASSERTION, request.clone()), Err(OPERATION_DENIED));
+    assert_eq!(key.ask.seen.lock().unwrap().len(), asked + 2);
     // The silent question whether there is a passkey gets nothing of value.
     let asked = key.ask.seen.lock().unwrap().len();
     let mut silent = request;
@@ -194,7 +203,7 @@ fn an_excluded_passkey_and_odd_requests_are_refused() {
     other[3] = entry(4, Value::Array(vec![]));
     assert_eq!(send(&key, MAKE_CREDENTIAL, other), Err(UNSUPPORTED_ALGORITHM));
     for site in ["", "example.com\nbank.com", "Example.com", "ex\u{202e}ample.com"] {
-        assert_eq!(send(&key, MAKE_CREDENTIAL, creation(site, "ada")), Err(OPERATION_DENIED));
+        assert_eq!(send(&key, MAKE_CREDENTIAL, creation(site, "ada")), Err(INVALID_PARAMETER));
     }
     let name = creation("example.com", "ada\u{202e}\n\u{200b}x");
     send(&key, MAKE_CREDENTIAL, name).unwrap();

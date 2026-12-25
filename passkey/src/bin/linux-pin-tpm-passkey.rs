@@ -75,7 +75,7 @@ fn main() -> ExitCode {
     while !keys.has_pin() {
         thread::sleep(Duration::from_secs(30));
     }
-    let authenticator = Authenticator { keys, ask: Window { program }, store: Store::new(data) };
+    let authenticator = Authenticator::new(keys, Window { program }, Store::new(data));
     if let Err(e) = UnixStream::connect(&device).and_then(|d| serve(d, Arc::new(authenticator))) {
         eprintln!("error: {}: {e}", device.display());
     }

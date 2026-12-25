@@ -8,13 +8,17 @@ use crate::{
 use ciborium::Value;
 use linux_pin_tpm_proto::Pin;
 use sha2::{Digest, Sha256};
-use std::sync::atomic::AtomicBool;
+use std::{
+    sync::{Mutex, atomic::AtomicBool},
+    time::{Duration, Instant},
+};
 
 const MAKE_CREDENTIAL: u8 = 1;
 const GET_ASSERTION: u8 = 2;
 const GET_INFO: u8 = 4;
 
 const INVALID_COMMAND: u8 = 0x01;
+const INVALID_PARAMETER: u8 = 0x02;
 const INVALID_CBOR: u8 = 0x12;
 const MISSING_PARAMETER: u8 = 0x14;
 const CREDENTIAL_EXCLUDED: u8 = 0x19;
@@ -37,6 +41,8 @@ const MAX_LIST: i64 = 16;
 const ID_LEN: usize = 32;
 const ES256: i64 = -7;
 
+const AT_ONCE: Duration = Duration::from_millis(500);
+
 const USER_PRESENT: u8 = 0x01;
 const USER_VERIFIED: u8 = 0x04;
 const HAS_CREDENTIAL: u8 = 0x40;
@@ -47,11 +53,25 @@ pub struct Authenticator<K, A> {
     pub keys: K,
     pub ask: A,
     pub store: Store,
+    /// The request that the user refused last, and when.
+    refused: Mutex<Option<(Vec<u8>, Instant)>>,
 }
 
 impl<K: Keys, A: Ask> Authenticator<K, A> {
+    pub fn new(keys: K, ask: A, store: Store) -> Self {
+        Authenticator { keys, ask, store, refused: Mutex::default() }
+    }
+
     /// Answers one request. Sets `cancel` from outside to end a dialog.
     pub fn answer(&self, message: &[u8], cancel: &AtomicBool) -> Vec<u8> {
+        // Firefox takes a refusal for a finger that was not recognized, and sends
+        // the same request again at once. Chromium gives up on nothing but a
+        // refusal. So refuse first, and end a repetition without asking again.
+        // The time tells it from "Try again" in Chromium, which takes a click.
+        let refused = self.refused.lock().unwrap().take();
+        if refused.is_some_and(|(r, when)| r == message && when.elapsed() < AT_ONCE) {
+            return vec![KEEPALIVE_CANCEL];
+        }
         let reply = match message.split_first() {
             Some((&GET_INFO, _)) => Ok(self.info()),
             Some((&MAKE_CREDENTIAL, data)) => parse(data).and_then(|r| self.create(&r, cancel)),
@@ -64,7 +84,12 @@ impl<K: Keys, A: Ask> Authenticator<K, A> {
                 ciborium::into_writer(&value, &mut out).expect("writing to memory");
                 out
             }
-            Err(code) => vec![code],
+            Err(code) => {
+                if code == OPERATION_DENIED {
+                    *self.refused.lock().unwrap() = Some((message.to_vec(), Instant::now()));
+                }
+                vec![code]
+            }
         }
     }
 
@@ -260,7 +285,7 @@ fn site(name: &str) -> Result<String, u8> {
     if (1..=253).contains(&name.len()) && name.bytes().all(plain) {
         Ok(name.to_owned())
     } else {
-        Err(OPERATION_DENIED)
+        Err(INVALID_PARAMETER)
     }
 }
 

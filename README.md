@@ -94,8 +94,8 @@ What it protects against and what it does not: [SECURITY.md](SECURITY.md).
 
 `./setup.sh enable passkey` shows browsers a security key that lives in the TPM.
 A window asks for your PIN, and the TPM itself refuses to sign without it. This
-also needs a C++ compiler and Qt 6. So far it was only tried with Chromium on a
-demo site, in the same test setup as the rest.
+also needs a C++ compiler and Qt 6. So far it was only tried with Chromium and
+Firefox on a demo site, in the same test setup as the rest.
 
 - Keep another way to sign in everywhere. The passkeys cannot be copied or backed
   up. They are lost with the TPM, when the PIN is removed, and when `root` sets a

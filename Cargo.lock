@@ -334,7 +334,7 @@ checksum = "8cccbe505377e09edd634cc071be482879f2a2c6e8503a71693da34dba924308"
 
 [[package]]
 name = "linux-pin-tpm"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "argon2",
  "linux-pin-tpm-proto",
@@ -348,7 +348,7 @@ dependencies = [
 
 [[package]]
 name = "linux-pin-tpm-passkey"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "ciborium",
  "linux-pin-tpm-proto",
@@ -362,7 +362,7 @@ dependencies = [
 
 [[package]]
 name = "linux-pin-tpm-proto"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "rustix",
  "zeroize",
@@ -439,7 +439,7 @@ dependencies = [
 
 [[package]]
 name = "pam-linux-pin-tpm"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "libc",
  "linux-pin-tpm-proto",

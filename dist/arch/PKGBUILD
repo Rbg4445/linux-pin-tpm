@@ -1,0 +1,58 @@
+# Maintainer: Rbg4445 <Rbg4445@users.noreply.github.com>
+pkgname=linux-pin-tpm
+pkgver=0.5.0
+pkgrel=1
+pkgdesc='Sign in with a PIN that the TPM 2.0 chip checks, for sudo and the KDE lock screen (experimental)'
+arch=(x86_64)
+url='https://github.com/Rbg4445/linux-pin-tpm'
+license=('(MIT OR Apache-2.0) AND LGPL-3.0-or-later')
+depends=(bash gcc-libs glibc pam sudo systemd systemd-libs tpm2-tss)
+makedepends=(cargo git qt6-declarative)
+checkdepends=(swtpm)
+optdepends=('plasma-desktop: PIN box on the lock screen'
+            'qt6-declarative: passkeys in browsers')
+install=$pkgname.install
+source=("git+$url.git#tag=v$pkgver")
+# Before publishing: updpkgsums
+b2sums=(SKIP)
+
+export RUSTUP_TOOLCHAIN=stable CARGO_TARGET_DIR=target
+
+prepare() {
+    cd $pkgname
+    cargo fetch --locked --target "$(rustc --print host-tuple)"
+}
+
+build() {
+    cd $pkgname
+    cargo build --frozen --release --workspace
+    passkey/dialog/build.sh target/release/linux-pin-tpm-dialog
+}
+
+check() {
+    cd $pkgname
+    # Each test starts its own simulated TPM; the real one is not touched.
+    TSS2_LOG=all+none cargo test --frozen --workspace
+}
+
+package() {
+    cd $pkgname
+    local file units=$pkgdir/usr/lib/systemd box=$pkgdir/usr/share/plasma/shells/org.linux_pin_tpm.lockscreen
+    for file in linux-pin-tpm linux-pin-tpmd linux-pin-tpm-uhid linux-pin-tpm-passkey linux-pin-tpm-dialog; do
+        install -Dm755 target/release/$file -t "$pkgdir/usr/bin"
+    done
+    install -Dm755 target/release/libpam_linux_pin_tpm.so "$pkgdir/usr/lib/security/pam_linux_pin_tpm.so"
+    install -Dm755 setup.sh "$pkgdir/usr/bin/linux-pin-tpm-setup"
+    sed -i 's/^PACKAGED=no$/PACKAGED=yes/' "$pkgdir/usr/bin/linux-pin-tpm-setup"
+
+    install -Dm644 dist/linux-pin-tpm{d,-uhid}.service -t "$units/system"
+    install -Dm644 dist/linux-pin-tpm-passkey.service -t "$units/user"
+    sed -i 's|/usr/local/bin/|/usr/bin/|; s|\(ExecStart=.*-passkey\)$|\1 --dialog /usr/bin/linux-pin-tpm-dialog|' \
+        "$units"/*/*.service
+
+    install -Dm644 kde/metadata.json -t "$box"
+    install -Dm644 kde/contents/lockscreen/*.qml -t "$box/contents/lockscreen"
+    install -Dm644 dist/arch/*.hook -t "$pkgdir/usr/share/libalpm/hooks"
+    install -Dm644 README.md SECURITY.md -t "$pkgdir/usr/share/doc/$pkgname"
+    install -Dm644 LICENSE-* -t "$pkgdir/usr/share/licenses/$pkgname"
+}

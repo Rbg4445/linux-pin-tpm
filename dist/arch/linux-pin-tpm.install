@@ -1,0 +1,15 @@
+post_install() {
+    cat <<'TEXT'
+Nothing is turned on yet. To set a PIN, as your normal user:
+
+    linux-pin-tpm-setup install       # PIN, and the KDE lock screen
+    linux-pin-tpm-setup enable sudo   # for sudo too, if you like
+
+This is experimental. Your password keeps working everywhere.
+TEXT
+}
+
+post_remove() {
+    [ ! -e /var/lib/private/linux-pin-tpm ] ||
+        echo 'The PINs are still in /var/lib/private/linux-pin-tpm; delete it if you do not need them.'
+}

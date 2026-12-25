@@ -62,6 +62,11 @@ Run `install` again to update. The PIN box appears after you next log in. The
 login screen, SSH and `system-auth` are left alone, and the password keeps
 working everywhere.
 
+**Arch package.** Not in the AUR yet, but the files are in
+[dist/arch](dist/arch). It installs `linux-pin-tpm-setup`, which takes the same
+commands as `setup.sh`. Nothing is on until you run `linux-pin-tpm-setup install`,
+and removing the package first turns the PIN off everywhere.
+
 ## Trying it without a TPM
 
 Debian: `swtpm tpm2-tools libtss2-dev cargo gcc pkg-config`
@@ -117,7 +122,7 @@ Firefox on a demo site, in the same test setup as the rest.
 
 ## Roadmap
 
-Testing on real TPM chips and real websites, an Arch package, the PIN at boot.
+Testing on real TPM chips and real websites, publishing the Arch package, the PIN at boot.
 
 ## License
 

@@ -1,0 +1,11 @@
+# The PAM module and the daemon must fit together. After 30-systemd-*, which
+# makes systemd read the new units.
+[Trigger]
+Operation = Upgrade
+Type = Package
+Target = linux-pin-tpm
+
+[Action]
+Description = Restarting the PIN daemon if it runs...
+When = PostTransaction
+Exec = /usr/bin/systemctl try-restart linux-pin-tpmd.service linux-pin-tpm-uhid.service

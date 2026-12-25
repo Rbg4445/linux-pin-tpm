@@ -6,8 +6,13 @@
 # the module last, and forgets it first.
 set -euo pipefail
 
+# "yes" in the copy that a package installs as linux-pin-tpm-setup. The files
+# then belong to the package manager; this only turns things on and off.
+PACKAGED=no
+
 BIN=/usr/local/bin
 UNIT=/etc/systemd/system/linux-pin-tpmd.service
+PACKAGED_UNIT=/usr/lib/systemd/system/linux-pin-tpmd.service
 SHELLS=/usr/share/plasma/shells
 BOX=org.linux_pin_tpm.lockscreen
 KWIN=/etc/systemd/user/plasma-kwin_wayland.service.d/linux-pin-tpm.conf
@@ -20,8 +25,32 @@ MARK='# linux-pin-tpm: the next line offers the PIN; setup.sh removes both'
 LINE="-auth sufficient $MODULE"
 CREATED='# linux-pin-tpm: this file was created by setup.sh from'
 
+if [ $PACKAGED = yes ]; then
+    SELF=linux-pin-tpm-setup
+    BIN=/usr/bin
+    UNIT=$PACKAGED_UNIT
+    UHID_UNIT=/usr/lib/systemd/system/linux-pin-tpm-uhid.service
+else
+    SELF=./setup.sh
+fi
+
 usage() {
-    cat <<USAGE
+    [ $PACKAGED = no ] || cat <<USAGE
+usage: linux-pin-tpm-setup <command>
+
+  install             start the daemon, set your PIN, and use it to unlock the
+                      KDE screen
+  enable  sudo|kde    use the PIN there
+  disable sudo|kde    use only the password there
+  enable  passkey     offer passkeys behind the PIN to browsers (experimental)
+  disable passkey     stop that; the passkeys stay in ~/.local/share/linux-pin-tpm
+  off                 turn everything off but keep the PINs
+  uninstall           turn everything off and delete all PINs
+  status              show what is in use
+
+Your password keeps working everywhere.
+USAGE
+    [ $PACKAGED = yes ] || cat <<USAGE
 usage: ./setup.sh <command>
 
   install             build and install, set your PIN, and use it to unlock the
@@ -79,7 +108,7 @@ enable() {
     file=$(pam_file "$1")
     enabled "$1" && { say "$1 already offers the PIN"; return; }
     # A module that cannot be loaded must never get into a PAM file.
-    [ -e "$(module_dir)/$MODULE" ] || die "not installed yet; run ./setup.sh install"
+    [ -e "$(module_dir)/$MODULE" ] || die "not installed yet; run $SELF install"
     [ -z "$(LD_BIND_NOW=1 LD_PRELOAD="$(module_dir)/$MODULE" /bin/true 2>&1)" ] || die "$MODULE does not load"
     [ -L "$file" ] && die "$file is a link, which another tool manages; not touching it"
     source=$file
@@ -123,8 +152,21 @@ disable() {
 }
 
 enable_passkey() {
+    [ -S /run/linux-pin-tpm/socket ] || die "not installed yet; run $SELF install"
+    if [ $PACKAGED = no ]; then
+        copy_passkey
+    elif ldd $BIN/linux-pin-tpm-dialog | grep -q 'not found'; then
+        die "the PIN window needs Qt 6 (on Arch: qt6-declarative)"
+    fi
+    systemctl daemon-reload
+    systemctl enable --quiet linux-pin-tpm-uhid
+    systemctl restart linux-pin-tpm-uhid
+    systemctl --global enable --quiet linux-pin-tpm-passkey
+    say "browsers can use passkeys with the PIN after you log out and in again"
+}
+
+copy_passkey() {
     local file
-    [ -S /run/linux-pin-tpm/socket ] || die "not installed yet; run ./setup.sh install"
     for file in linux-pin-tpm-uhid linux-pin-tpm-passkey linux-pin-tpm-dialog; do
         [ -e "target/release/$file" ] || die "not built yet; run this as your normal user"
     done
@@ -135,25 +177,29 @@ enable_passkey() {
     done
     put 644 dist/linux-pin-tpm-uhid.service $UHID_UNIT
     put 644 dist/linux-pin-tpm-passkey.service $AGENT_UNIT
-    systemctl daemon-reload
-    systemctl enable --quiet linux-pin-tpm-uhid
-    systemctl restart linux-pin-tpm-uhid
-    systemctl --global enable --quiet linux-pin-tpm-passkey
-    say "browsers can use passkeys with the PIN after you log out and in again"
 }
 
 disable_passkey() {
     [ -e $UHID_UNIT ] || return 0
     systemctl --global disable --quiet linux-pin-tpm-passkey || true
     systemctl disable --quiet --now linux-pin-tpm-uhid || true
-    rm -f $UHID_UNIT $AGENT_UNIT $BIN/linux-pin-tpm-uhid $BIN/linux-pin-tpm-passkey $BIN/linux-pin-tpm-dialog
-    systemctl daemon-reload
+    if [ $PACKAGED = no ]; then
+        rm -f $UHID_UNIT $AGENT_UNIT $BIN/linux-pin-tpm-uhid $BIN/linux-pin-tpm-passkey $BIN/linux-pin-tpm-dialog
+        systemctl daemon-reload
+    fi
     say "browsers no longer see passkeys from here"
 }
 
 install_box() {
-    local new
     [ -e "$SHELLS/org.kde.plasma.desktop/contents/lockscreen/LockScreen.qml" ] || return 1
+    [ $PACKAGED = yes ] || copy_box
+    # Only for KWin, which starts the lock screen. The desktop keeps its shell.
+    printf '[Service]\nEnvironment=PLASMA_DEFAULT_SHELL=%s\n' "$BOX" >"$work/kwin"
+    put 644 "$work/kwin" "$KWIN"
+}
+
+copy_box() {
+    local new
     # A lock screen that starts between the two moves shows Plasma's own.
     new=$(mktemp -d "$SHELLS/.linux-pin-tpm.XXXXXX")
     cp -r kde/metadata.json kde/contents "$new/"
@@ -161,25 +207,32 @@ install_box() {
     sync -f "$new"
     rm -rf "${SHELLS:?}/$BOX"
     mv "$new" "$SHELLS/$BOX"
-    # Only for KWin, which starts the lock screen. The desktop keeps its shell.
-    printf '[Service]\nEnvironment=PLASMA_DEFAULT_SHELL=%s\n' "$BOX" >"$work/kwin"
-    put 644 "$work/kwin" "$KWIN"
 }
 
-do_install() {
-    local uid=${SUDO_UID:-0} file bad
+check_build() {
+    local file bad
+    [ ! -e $PACKAGED_UNIT ] || die "already installed by your package manager; use linux-pin-tpm-setup"
     for file in linux-pin-tpm linux-pin-tpmd libpam_linux_pin_tpm.so; do
         [ -e "target/release/$file" ] || die "not built yet; run this as your normal user"
         bad=$(ldd "target/release/$file" | grep 'not found' || true)
         [ -z "$bad" ] || die "missing libraries (on Arch: tpm2-tss):"$'\n'"$bad"
     done
-    [ -c "$TPM" ] || die "no TPM 2.0 at $TPM; it may be turned off in the firmware (fTPM, PTT)"
-    [ "$(stat -c %G "$TPM")" = tss ] || die "$TPM does not belong to the group tss (on Arch: install tpm2-tss and restart)"
+}
 
+copy_daemon() {
     put 755 target/release/linux-pin-tpm $BIN/linux-pin-tpm
     put 755 target/release/linux-pin-tpmd $BIN/linux-pin-tpmd
     put 755 target/release/libpam_linux_pin_tpm.so "$(module_dir)/$MODULE"
     put 644 dist/linux-pin-tpmd.service $UNIT
+}
+
+do_install() {
+    local uid=${SUDO_UID:-0}
+    [ $PACKAGED = yes ] || check_build
+    [ -c "$TPM" ] || die "no TPM 2.0 at $TPM; it may be turned off in the firmware (fTPM, PTT)"
+    [ "$(stat -c %G "$TPM")" = tss ] || die "$TPM does not belong to the group tss (on Arch: install tpm2-tss and restart)"
+
+    [ $PACKAGED = yes ] || copy_daemon
     systemctl daemon-reload
     systemctl enable --quiet linux-pin-tpmd
     systemctl restart linux-pin-tpmd
@@ -205,10 +258,10 @@ do_install() {
     else
         say "Plasma's lock screen was not found, so the PIN is not used anywhere yet"
     fi
-    echo "Done. To use the PIN for sudo as well: ./setup.sh enable sudo"
+    echo "Done. To use the PIN for sudo as well: $SELF enable sudo"
 }
 
-do_uninstall() {
+do_off() {
     disable_passkey
     disable sudo
     disable kde
@@ -218,10 +271,19 @@ do_uninstall() {
     [ -z "$others" ] || die "still used by these files; remove the lines yourself first:"$'\n'"$others"
     rm -f "$KWIN"
     rmdir "$(dirname "$KWIN")" 2>/dev/null || true
+    [ ! -e $UNIT ] || systemctl disable --quiet --now linux-pin-tpmd || true
+}
+
+do_uninstall() {
+    do_off
+    [ ! -e $UNIT ] || systemctl clean --what=state linux-pin-tpmd ||
+        say "could not delete /var/lib/private/linux-pin-tpm"
+    if [ $PACKAGED = yes ]; then
+        say "everything is off and all PINs are deleted; now remove the package"
+        return
+    fi
     rm -rf "${SHELLS:?}/$BOX"
     if [ -e $UNIT ]; then
-        systemctl disable --quiet --now linux-pin-tpmd || true
-        systemctl clean --what=state linux-pin-tpmd || say "could not delete /var/lib/private/linux-pin-tpm"
         rm -f $UNIT
         systemctl daemon-reload
     fi
@@ -242,10 +304,10 @@ do_status() {
     [ ! -x $BIN/linux-pin-tpm ] || $BIN/linux-pin-tpm status || true
 }
 
-cd "$(dirname "$(readlink -f "$0")")"
+[ $PACKAGED = yes ] || cd "$(dirname "$(readlink -f "$0")")"
 command=${1:-}
 case $command in
-    install | uninstall) [ $# = 1 ] || usage ;;
+    install | uninstall | off) [ $# = 1 ] || usage ;;
     enable | disable) [ $# = 2 ] || usage; [ "$2" = passkey ] || pam_file "$2" >/dev/null ;;
     status) do_status; exit ;;
     *) usage ;;
@@ -253,8 +315,8 @@ esac
 
 if [ "$(id -u)" != 0 ]; then
     # Not as root: building runs code from all dependencies.
-    [ "$command" != install ] || cargo build --release --locked --workspace
-    if [ "$command ${2:-}" = "enable passkey" ]; then
+    [ "$PACKAGED $command" != "no install" ] || cargo build --release --locked --workspace
+    if [ "$PACKAGED $command ${2:-}" = "no enable passkey" ]; then
         cargo build --release --locked --workspace
         passkey/dialog/build.sh target/release/linux-pin-tpm-dialog
     fi
@@ -267,6 +329,6 @@ umask 022
 exec 9>/run/linux-pin-tpm-setup.lock
 flock -n 9 || die "setup.sh is already running"
 case $command in
-    install | uninstall) "do_$command" ;;
+    install | uninstall | off) "do_$command" ;;
     *) if [ "$2" = passkey ]; then "${command}_passkey"; else "$command" "$2"; fi ;;
 esac

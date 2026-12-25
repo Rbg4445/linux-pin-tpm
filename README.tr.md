@@ -56,6 +56,11 @@ Güncellemek için `install`'ı yeniden çalıştırın. PIN kutusu bir sonraki 
 açışta görünür. Açılış ekranına, SSH'a ve `system-auth`'a dokunmaz; şifre her
 yerde çalışmaya devam eder.
 
+**Arch paketi.** Henüz AUR'da değil, ama dosyaları [dist/arch](dist/arch)
+klasöründe. `setup.sh` ile aynı komutları alan `linux-pin-tpm-setup` programını
+kurar. `linux-pin-tpm-setup install` çalıştırılana kadar hiçbir şey açılmaz. Paket
+silinirken PIN önce her yerde kapatılır.
+
 ## Deneme
 
 Debian: `swtpm tpm2-tools libtss2-dev cargo gcc pkg-config`
@@ -125,7 +130,7 @@ bir deneme sitesinde ve aynı sanal ortamda denendi.
 
 ## Yol haritası
 
-Gerçek TPM çipinde ve gerçek sitelerde denemek, Arch paketi, açılışta PIN.
+Gerçek TPM çipinde ve gerçek sitelerde denemek, Arch paketini yayımlamak, açılışta PIN.
 
 ## Lisans
 

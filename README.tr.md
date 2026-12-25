@@ -1,17 +1,20 @@
 # linux-pin-tpm
 
+![linux-pin-tpm: TPM çipinin doğruladığı PIN ile giriş](docs/baslik.svg)
+
 [English](README.md)
 
 Linux'ta Windows Hello gibi PIN ile giriş: PIN'i bilgisayarındaki TPM 2.0 çipi
 doğrular, şifren yedekte kalır.
 
-![KDE kilit ekranında PIN kutusu](docs/kilit-ekrani.png)
+![Yanlış PIN reddedilir, doğrusu ekranı açar, şifre çalışmaya devam eder](docs/lock-screen.gif)
 
 | PIN yazılırken | Yanlış PIN | 5 yanlıştan sonra |
 |---|---|---|
 | ![Kutuda dört nokta](docs/pin-yaziliyor.png) | ![PIN yanlış uyarısı](docs/pin-yanlis.png) | ![PIN engellendi, şifre isteniyor](docs/pin-engelli.png) |
 
-<sub>Plasma'nın kendi kilit ekranı, deneme ortamında sahte bir kullanıcıyla.</sub>
+<sub>Plasma'nın kendi kilit ekranı, deneme ortamında sahte bir kullanıcı
+ve sanal TPM ile. Hareketli görüntülerdeki yazılar İngilizce.</sub>
 
 TPM 2.0 destekli PIN doğrulama servisi ve PAM modülü. **Deneysel sürümdür:
 yedek şifre girişini kapatmayın.** Gerçek bir TPM çipinde henüz
@@ -37,6 +40,8 @@ kapsayıcısında, sanal TPM ile denendi.
 - PIN yerine şifre yazılabilir; boş bırakılırsa şifreye geçilir.
 - İstemci 5 saniyede yanıt alamazsa vazgeçer. Takılan servis kendini kapatır,
   systemd yeniden başlatır.
+
+![İlk engel 5 dakika sürer; her yenisi iki kat uzar, en çok 24 saat](docs/engel-sureleri.svg)
 
 ## Kurulum
 
@@ -103,6 +108,14 @@ yardımıyla yazıldı; bağımsız bir uzman henüz incelemedi.
 gösterir. Bir pencere PIN'ini sorar; PIN olmadan TPM'in kendisi imza atmaz. Ayrıca
 C++ derleyicisi ve Qt 6 gerekir. Şimdilik yalnızca Chromium ve Firefox'la,
 bir deneme sitesinde ve aynı sanal ortamda denendi.
+
+![Chromium'da passkey oluşturma ve onunla giriş](docs/passkey.gif)
+
+| Passkey oluştururken | Yanlış PIN | Birden çok hesap |
+|---|---|---|
+| ![Pencere PIN'i sorar](docs/passkey-create.png) | ![Pencere kalan hakkı gösterir](docs/passkey-wrong.png) | ![İki passkey'lik liste](docs/passkey-choose.png) |
+
+![Site tarayıcıdan ister, PIN penceresi size sorar, TPM çipi yalnızca doğru PIN ile imzalar](docs/passkey-yolu.svg)
 
 - Her sitede başka bir giriş yolu da bırakın. Passkey'ler kopyalanamaz ve
   yedeklenemez; TPM değişirse, PIN silinirse ya da `root` yeni PIN koyarsa

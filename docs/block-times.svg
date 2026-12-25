@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 380" font-family="system-ui, 'Segoe UI', 'Noto Sans', sans-serif" role="img" aria-label="Bar chart of block lengths: 5 minutes, then doubling up to 24 hours.">
+<rect width="960" height="380" rx="14" fill="#12263c"/>
+<text x="32" y="44" fill="#fff" font-size="21" font-weight="600">Guessing gets slow quickly</text><text x="32" y="70" fill="#b9cde2" font-size="14">How long the PIN is blocked. Every block takes 5 more wrong PINs. The password works the whole time.</text>
+<path d="M32 318H928" stroke="#3f6f9f"/>
+<rect x="40" y="316.0" width="64" height="2.0" rx="1.0" fill="#7fb4e6"/><text x="72" y="306.0" fill="#fff" font-size="14" text-anchor="middle">5 min</text><text x="72" y="340" fill="#b9cde2" font-size="13" text-anchor="middle">1</text>
+<rect x="129" y="316.0" width="64" height="2.0" rx="1.0" fill="#7fb4e6"/><text x="161" y="306.0" fill="#fff" font-size="14" text-anchor="middle">10 min</text><text x="161" y="340" fill="#b9cde2" font-size="13" text-anchor="middle">2</text>
+<rect x="218" y="315.2" width="64" height="2.8" rx="1.4" fill="#7fb4e6"/><text x="250" y="305.2" fill="#fff" font-size="14" text-anchor="middle">20 min</text><text x="250" y="340" fill="#b9cde2" font-size="13" text-anchor="middle">3</text>
+<rect x="307" y="312.4" width="64" height="5.6" rx="2.8" fill="#7fb4e6"/><text x="339" y="302.4" fill="#fff" font-size="14" text-anchor="middle">40 min</text><text x="339" y="340" fill="#b9cde2" font-size="13" text-anchor="middle">4</text>
+<rect x="396" y="306.9" width="64" height="11.1" rx="4.0" fill="#7fb4e6"/><text x="428" y="296.9" fill="#fff" font-size="14" text-anchor="middle">1 h 20</text><text x="428" y="340" fill="#b9cde2" font-size="13" text-anchor="middle">5</text>
+<rect x="485" y="295.8" width="64" height="22.2" rx="4.0" fill="#7fb4e6"/><text x="517" y="285.8" fill="#fff" font-size="14" text-anchor="middle">2 h 40</text><text x="517" y="340" fill="#b9cde2" font-size="13" text-anchor="middle">6</text>
+<rect x="574" y="273.6" width="64" height="44.4" rx="4.0" fill="#7fb4e6"/><text x="606" y="263.6" fill="#fff" font-size="14" text-anchor="middle">5 h 20</text><text x="606" y="340" fill="#b9cde2" font-size="13" text-anchor="middle">7</text>
+<rect x="663" y="229.1" width="64" height="88.9" rx="4.0" fill="#7fb4e6"/><text x="695" y="219.1" fill="#fff" font-size="14" text-anchor="middle">10 h 40</text><text x="695" y="340" fill="#b9cde2" font-size="13" text-anchor="middle">8</text>
+<rect x="752" y="140.2" width="64" height="177.8" rx="4.0" fill="#7fb4e6"/><text x="784" y="130.2" fill="#fff" font-size="14" text-anchor="middle">21 h 20</text><text x="784" y="340" fill="#b9cde2" font-size="13" text-anchor="middle">9</text>
+<rect x="841" y="118.0" width="64" height="200.0" rx="4.0" fill="#e6b566"/><text x="873" y="108.0" fill="#fff" font-size="14" text-anchor="middle">24 h</text><text x="873" y="340" fill="#b9cde2" font-size="13" text-anchor="middle">10</text>
+<text x="480" y="363" fill="#b9cde2" font-size="13" text-anchor="middle">Block number, since the last right PIN</text>
+</svg>

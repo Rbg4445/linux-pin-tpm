@@ -1,17 +1,20 @@
 # linux-pin-tpm
 
+![linux-pin-tpm: sign in with a PIN that your TPM chip checks](docs/banner.svg)
+
 [Türkçe](README.tr.md)
 
 Sign in with a PIN on Linux, like Windows Hello: the TPM 2.0 chip in your
 computer checks the PIN, and your password stays as the fallback.
 
-![PIN box on the KDE lock screen](docs/lock-screen.png)
+![A wrong PIN is refused, the right one unlocks, and the password still works](docs/lock-screen.gif)
 
 | Typing the PIN | Wrong PIN | After 5 wrong PINs |
 |---|---|---|
 | ![Four dots in the box](docs/pin-typing.png) | ![The box says the PIN is wrong](docs/pin-wrong.png) | ![The PIN is blocked, the password is asked for](docs/pin-blocked.png) |
 
-<sub>Plasma's own lock screen in a test setup, with a pretend user.</sub>
+<sub>Plasma's own lock screen in a test setup, with a pretend user
+and a virtual TPM.</sub>
 
 > [!WARNING]
 > **Experimental. Keep your password login.** This has not been tried on a real
@@ -42,6 +45,8 @@ computer checks the PIN, and your password stays as the fallback.
   password.
 - Clients give up after 5 seconds without an answer. A daemon that hangs stops
   itself, and systemd starts it again.
+
+![The first block lasts 5 minutes; each further one twice as long, up to 24 hours](docs/block-times.svg)
 
 ## Installation
 
@@ -96,6 +101,14 @@ What it protects against and what it does not: [SECURITY.md](SECURITY.md).
 A window asks for your PIN, and the TPM itself refuses to sign without it. This
 also needs a C++ compiler and Qt 6. So far it was only tried with Chromium and
 Firefox on a demo site, in the same test setup as the rest.
+
+![Creating a passkey and signing in with it in Chromium](docs/passkey.gif)
+
+| Creating a passkey | Wrong PIN | Several accounts |
+|---|---|---|
+| ![The window asks for the PIN](docs/passkey-create.png) | ![The window counts the attempts left](docs/passkey-wrong.png) | ![A list of two passkeys](docs/passkey-choose.png) |
+
+![The website asks the browser, the PIN window asks you, and the TPM chip signs only with the right PIN](docs/passkey-flow.svg)
 
 - Keep another way to sign in everywhere. The passkeys cannot be copied or backed
   up. They are lost with the TPM, when the PIN is removed, and when `root` sets a

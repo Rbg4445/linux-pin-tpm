@@ -10,7 +10,12 @@ mod session;
 use ffi::{Pam, PamHandle};
 use libc::{c_char, c_int};
 use linux_pin_tpm_proto::{Op, Pin, Request, Status, client};
-use std::{ffi::CStr, panic, path::PathBuf, time::Duration};
+use std::{
+    ffi::CStr,
+    panic,
+    path::{Path, PathBuf},
+    time::Duration,
+};
 use zeroize::Zeroizing;
 
 /// Set once this module has let the user in.
@@ -138,7 +143,7 @@ fn may_use_pin(pam: &Pam, name: &CStr, uid: u32) -> bool {
         && session::is_local(uid)
 }
 
-fn ask(socket: &PathBuf, op: Op, uid: u32, pin: Option<Pin>, seconds: u64) -> Option<(Status, u8)> {
+fn ask(socket: &Path, op: Op, uid: u32, pin: Option<Pin>, seconds: u64) -> Option<(Status, u8)> {
     let req = Request { op, uid, pin, new_pin: None };
     let reply = client::call(socket, &req, Duration::from_secs(seconds)).ok()?;
     Some((reply.status, reply.attempts_left))

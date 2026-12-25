@@ -1,0 +1,4 @@
+[advisories]
+# crypto-bigint, only used to check signatures with a public key. See
+# "Known library advisories" in SECURITY.md; remove this with p256 0.14.
+ignore = ["RUSTSEC-2026-0387"]

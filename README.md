@@ -21,6 +21,10 @@ and a virtual TPM.</sub>
 > TPM chip yet. `sudo` and the KDE lock screen (Plasma 6.8.4) were only tested in
 > a headless Arch container with a virtual TPM. No independent expert has
 > reviewed the code, which was written with the help of Claude, an AI.
+>
+> **Use it at your own risk.** It comes without any warranty, and the authors are
+> not liable for any damage, such as lost data, being locked out or a break-in, as
+> far as the law allows. See the [license](#license).
 
 **Wanted: people to test it on real hardware and to review the code.** See
 [CONTRIBUTING.md](CONTRIBUTING.md).

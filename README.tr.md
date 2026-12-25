@@ -16,10 +16,16 @@ doğrular, şifren yedekte kalır.
 <sub>Plasma'nın kendi kilit ekranı, deneme ortamında sahte bir kullanıcı
 ve sanal TPM ile. Hareketli görüntülerdeki yazılar İngilizce.</sub>
 
-TPM 2.0 destekli PIN doğrulama servisi ve PAM modülü. **Deneysel sürümdür:
-yedek şifre girişini kapatmayın.** Gerçek bir TPM çipinde henüz
-denenmedi. `sudo` ve KDE kilit ekranı (Plasma 6.8.4) yalnızca ekransız bir Arch
-kapsayıcısında, sanal TPM ile denendi.
+> [!WARNING]
+> **Deneysel bir projedir. Şifreyle girişi kapatmayın.** Gerçek bir TPM çipinde
+> henüz denenmedi. `sudo` ve KDE kilit ekranı (Plasma 6.8.4) yalnızca ekransız bir
+> Arch kapsayıcısında, sanal TPM ile denendi. Kod Claude (yapay zekâ) yardımıyla
+> yazıldı, bağımsız bir uzman henüz incelemedi.
+>
+> **Kullanmak kendi sorumluluğunuzdadır.** Hiçbir garanti verilmez. Veri kaybı,
+> hesabınıza girememe veya hesabınıza izinsiz girilmesi gibi zararlardan,
+> yasaların izin verdiği ölçüde, geliştiriciler sorumlu değildir. Ayrıntı:
+> [lisans](#lisans).
 
 ## Nasıl çalışır?
 

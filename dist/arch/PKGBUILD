@@ -8,7 +8,7 @@ url='https://github.com/Rbg4445/linux-pin-tpm'
 license=('(MIT OR Apache-2.0) AND LGPL-3.0-or-later')
 depends=(bash gcc-libs glibc pam sudo systemd systemd-libs tpm2-tss)
 makedepends=(cargo git qt6-declarative)
-checkdepends=(swtpm)
+checkdepends=(swtpm tpm2-tools)
 optdepends=('plasma-desktop: PIN box on the lock screen'
             'qt6-declarative: passkeys in browsers')
 install=$pkgname.install

@@ -1,0 +1,42 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 420" font-family="system-ui, 'Segoe UI', 'Noto Sans', sans-serif" role="img" aria-label="Sayılarla proje: Otomatik test 59, Kod satırı, testler dahil 6.260, Commit 17">
+<rect width="960" height="420" rx="14" fill="#12263c"/>
+<text x="32.0" y="44.0" fill="#fff" font-size="21" font-weight="600">Sayılarla proje</text>
+<text x="32.0" y="70.0" fill="#b9cde2" font-size="14" >Koddan ve geçmişinden sayıldı. Güncelleme: 26 Ara 2026.</text>
+<rect x="32" y="92" width="288" height="84" rx="10" fill="#1b3a5b"/>
+<text x="50.0" y="132.0" fill="#fff" font-size="30" font-weight="600">59</text>
+<text x="50.0" y="159.0" fill="#b9cde2" font-size="14" >Otomatik test</text>
+<rect x="336" y="92" width="288" height="84" rx="10" fill="#1b3a5b"/>
+<text x="354.0" y="132.0" fill="#fff" font-size="30" font-weight="600">6.260</text>
+<text x="354.0" y="159.0" fill="#b9cde2" font-size="14" >Kod satırı, testler dahil</text>
+<rect x="640" y="92" width="288" height="84" rx="10" fill="#1b3a5b"/>
+<text x="658.0" y="132.0" fill="#fff" font-size="30" font-weight="600">17</text>
+<text x="658.0" y="159.0" fill="#b9cde2" font-size="14" >Commit</text>
+<text x="32.0" y="216.0" fill="#fff" font-size="15" font-weight="600">Günlük commit, son 30 gün</text>
+<path d="M56 320.0h480" stroke="#29496b"/>
+<text x="48.0" y="324.0" fill="#b9cde2" font-size="12" text-anchor="end">4</text>
+<path d="M56 264.0h480" stroke="#29496b"/>
+<text x="48.0" y="268.0" fill="#b9cde2" font-size="12" text-anchor="end">8</text>
+<path fill="#7fb4e6" d="M490.0 376V282.0q0 -4.0 4.0 -4.0h4.0q4.0 0 4.0 4.0V376Z"><title>24 Ara: 7</title></path>
+<path fill="#7fb4e6" d="M506.0 376V282.0q0 -4.0 4.0 -4.0h4.0q4.0 0 4.0 4.0V376Z"><title>25 Ara: 7</title></path>
+<path fill="#7fb4e6" d="M522.0 376V338.0q0 -4.0 4.0 -4.0h4.0q4.0 0 4.0 4.0V376Z"><title>26 Ara: 3</title></path>
+<path d="M56 376h480" stroke="#3f6f9f"/>
+<text x="56.0" y="396.0" fill="#b9cde2" font-size="12" text-anchor="start">27 Kas</text>
+<text x="304.0" y="396.0" fill="#b9cde2" font-size="12" text-anchor="middle">12 Ara</text>
+<text x="536.0" y="396.0" fill="#b9cde2" font-size="12" text-anchor="end">26 Ara</text>
+<text x="592.0" y="216.0" fill="#fff" font-size="15" font-weight="600">Dillere göre satır</text>
+<text x="592.0" y="253.0" fill="#b9cde2" font-size="13" >Rust</text>
+<path fill="#7fb4e6" d="M650 240h196.0q4.0 0 4.0 4.0v8.0q0 4.0 -4.0 4.0H650Z"><title>Rust: 4.862</title></path>
+<text x="858.0" y="253.0" fill="#fff" font-size="13" >4.862</text>
+<text x="592.0" y="283.0" fill="#b9cde2" font-size="13" >QML</text>
+<path fill="#7fb4e6" d="M650 270h32.7q4.0 0 4.0 4.0v8.0q0 4.0 -4.0 4.0H650Z"><title>QML: 893</title></path>
+<text x="694.7" y="283.0" fill="#fff" font-size="13" >893</text>
+<text x="592.0" y="313.0" fill="#b9cde2" font-size="13" >Shell</text>
+<path fill="#7fb4e6" d="M650 300h9.5q4.0 0 4.0 4.0v8.0q0 4.0 -4.0 4.0H650Z"><title>Shell: 327</title></path>
+<text x="671.5" y="313.0" fill="#fff" font-size="13" >327</text>
+<text x="592.0" y="343.0" fill="#b9cde2" font-size="13" >Python</text>
+<path fill="#7fb4e6" d="M650 330h0.6q4.0 0 4.0 4.0v8.0q0 4.0 -4.0 4.0H650Z"><title>Python: 113</title></path>
+<text x="662.6" y="343.0" fill="#fff" font-size="13" >113</text>
+<text x="592.0" y="373.0" fill="#b9cde2" font-size="13" >C++</text>
+<path fill="#7fb4e6" d="M650 360h0.0q3.0 0 3.0 3.0v10.0q0 3.0 -3.0 3.0H650Z"><title>C++: 65</title></path>
+<text x="661.0" y="373.0" fill="#fff" font-size="13" >65</text>
+</svg>

@@ -3,11 +3,19 @@
 //!
 //! Whoever can open `/dev/uhid` can also create a keyboard and type. So that
 //! file never leaves this program: users get a security key and nothing else.
+//!
+//! The system hands every security key to whoever sits at the screen, no matter
+//! who asked for it. So only that person may ask, or others could slip theirs
+//! into that person's browser.
+
+#[path = "../../../pam/src/session.rs"]
+mod session;
 
 use linux_pin_tpm_passkey::{
     DEVICE_SOCKET,
     hid::{ALL_GONE, REPORT_LEN},
 };
+use linux_pin_tpm_proto::{Op, Request, Status, client};
 use rustix::event::{PollFd, PollFlags, poll};
 use std::{
     collections::HashSet,
@@ -86,6 +94,9 @@ fn serve(socket: &str) -> io::Result<()> {
             continue;
         };
         let uid = peer.uid.as_raw();
+        if !session::is_local(uid) {
+            continue;
+        }
         {
             // One each.
             let mut users = users.lock().unwrap();
@@ -95,13 +106,21 @@ fn serve(socket: &str) -> io::Result<()> {
         }
         let users = users.clone();
         thread::spawn(move || {
-            if let Err(e) = forward(stream, uid) {
+            if !has_pin(uid) {
+                eprintln!("no security key for uid {uid}, who has no PIN");
+            } else if let Err(e) = forward(stream, uid) {
                 eprintln!("security key of uid {uid}: {e}");
             }
             users.lock().unwrap().remove(&uid);
         });
     }
     Ok(())
+}
+
+fn has_pin(uid: u32) -> bool {
+    let req = Request { op: Op::Status, uid, pin: None, new_pin: None };
+    client::call(client::DEFAULT_SOCKET.as_ref(), &req, Duration::from_secs(5))
+        .is_ok_and(|reply| matches!(reply.status, Status::Ok | Status::Blocked))
 }
 
 /// Until the user's program goes away. Closing the file removes the device.

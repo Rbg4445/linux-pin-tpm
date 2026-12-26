@@ -18,7 +18,8 @@ struct Bridge : QQmlPropertyMap {
 
 int main(int argc, char **argv)
 {
-    // Neither a core file nor another program of the user may show the PIN.
+    // No core file, and no other program of the user looking into our memory. That
+    // does not stop one that changed how we are started; see SECURITY.md.
     if (prctl(PR_SET_DUMPABLE, 0) != 0)
         return 1;
     QGuiApplication app(argc, argv);

@@ -1,6 +1,10 @@
 //! CTAPHID: messages in 64-byte reports.
 
-use std::time::{Duration, Instant};
+use rustix::rand::{GetRandomFlags, getrandom};
+use std::{
+    collections::VecDeque,
+    time::{Duration, Instant},
+};
 
 pub const REPORT_LEN: usize = 64;
 pub type Report = [u8; REPORT_LEN];
@@ -11,6 +15,8 @@ pub const ALL_GONE: Report = [0; REPORT_LEN];
 
 const BROADCAST: u32 = 0xffff_ffff;
 const MAX_MESSAGE: usize = 7609;
+/// The oldest is forgotten when there are more.
+const MAX_CHANNELS: usize = 1024;
 const MESSAGE_TIMEOUT: Duration = Duration::from_millis(500);
 
 const PING: u8 = 0x01;
@@ -58,7 +64,7 @@ struct Partial {
 
 #[derive(Default)]
 pub struct Hid {
-    channels: u32,
+    channels: VecDeque<u32>,
     partial: Option<Partial>,
 }
 
@@ -79,7 +85,7 @@ impl Hid {
 
     fn first(&mut self, channel: u32, command: u8, len: u16, data: &[u8]) -> Event {
         let len = usize::from(len);
-        let known = (1..=self.channels).contains(&channel);
+        let known = self.channels.contains(&channel);
         if !known && !(channel == BROADCAST && command == INIT) {
             return error(channel, INVALID_CHANNEL);
         }
@@ -127,10 +133,31 @@ impl Hid {
         Event::None
     }
 
+    /// Random, so that other programs cannot cancel what the browser does.
+    fn new_channel(&mut self) -> Option<u32> {
+        let mut bytes = [0; 4];
+        let new = loop {
+            if getrandom(&mut bytes, GetRandomFlags::empty()) != Ok(bytes.len()) {
+                return None;
+            }
+            let new = u32::from_ne_bytes(bytes);
+            if new != 0 && new != BROADCAST && !self.channels.contains(&new) {
+                break new;
+            }
+        };
+        if self.channels.len() == MAX_CHANNELS {
+            self.channels.pop_front();
+        }
+        self.channels.push_back(new);
+        Some(new)
+    }
+
     fn init(&mut self, channel: u32, nonce: &[u8]) -> Event {
         let assigned = if channel == BROADCAST {
-            self.channels += 1;
-            self.channels
+            let Some(new) = self.new_channel() else {
+                return error(channel, CHANNEL_BUSY);
+            };
+            new
         } else {
             channel
         };
@@ -223,6 +250,7 @@ mod tests {
         let mut hid = Hid::default();
         let (a, b) = (open(&mut hid), open(&mut hid));
         assert_ne!(a, b);
+        assert_ne!(a.wrapping_add(1), b);
         assert_eq!(hid.receive(&split(77, CBOR, b"x")[0]), error(77, INVALID_CHANNEL));
         assert_eq!(hid.receive(&split(0, CBOR, b"x")[0]), error(0, INVALID_CHANNEL));
         let long = split(a, CBOR, &[1; 100]);

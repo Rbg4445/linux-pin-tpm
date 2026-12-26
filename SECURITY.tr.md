@@ -27,11 +27,14 @@
 8. PIN, iş bitince servisin ve PAM modülünün belleğinde kalmaz. TPM kütüphanesi
    kendi kopyalarını silmediği için bu, servis dosyasındaki `GLIBC_TUNABLES`
    satırına bağlıdır; satırı kaldırmayın. KDE'nin kilit ekranı ise yazılanı kendi
-   belleğinden silmez; şifre için de öyledir.
+   belleğinden silmez, passkey penceresi de kapanana kadar silmez; şifre için de
+   öyledir.
 9. TPM bir passkey ile ancak aynı kullanıcının PIN'i girilince imza atar. `root`
    yeni PIN koyarak imza alamaz; bu, passkey'leri kullanılmaz yapar.
 10. Kullanıcılar, klavye de oluşturabilen `/dev/uhid` dosyasını almaz.
-    `linux-pin-tpm-uhid` herkese yalnızca bir güvenlik anahtarı oluşturur.
+    `linux-pin-tpm-uhid` yalnızca bir güvenlik anahtarı oluşturur, onu da yalnızca
+    PIN'i olan ve ekran başında oturan kullanıcıya. Sistem her güvenlik anahtarını o
+    kişinin tarayıcısına verdiği için başkaları anahtar ekleyememelidir.
 
 ## Korumadıkları
 
@@ -39,13 +42,28 @@
   yerel oturum koşulunu aşabilir. Şifre için de aynısı geçerlidir. Doğru PIN
   sayacı sıfırladığı için, her girişin ardından birkaç deneme daha yapabilir;
   doğum günü gibi tahmin edilebilir PIN'ler seçmeyin.
+- **`sudo` ve siteler için tek PIN.** Böyle bir program passkey penceresinin nasıl
+  başlatıldığını da değiştirip bir site için yazdığınız PIN'i okuyabilir. PIN'i
+  `sudo`'da da kullanıyorsanız `root` olabilir. Bunu istemiyorsanız PIN'i yalnızca
+  birinde kullanın: `./setup.sh disable sudo`.
+- **Bilgisayara girildiyse şifre değiştirmek yetmez.** PIN geçerli kalır. Her hesap
+  için `sudo linux-pin-tpm remove --uid NUMARA` da çalıştırın. Bu, passkey'leri
+  kullanılmaz yapar; önce onları sitelerden kaldırın. Servis, PIN'i kimin koyduğunu
+  ve sildiğini günlüğe yazar.
+- **Yazabildiğiniz bir klasörden kurmak.** Hesabınızdaki kötü amaçlı program,
+  `sudo` ile kurmanızdan önce `setup.sh` dosyasını veya derlenen programları
+  değiştirebilir.
 - **Aynı kötü amaçlı program ve passkey.** İstediği site için PIN penceresini
-  açabilir ya da taklit edebilir. PIN'i yazmadan önce site adına bakın. Hangi
+  açabilir ya da taklit edebilir. PIN'i yazmadan önce site adına bakın.
+  Program aynı siteyi tarayıcınızdan hemen önce isterse bu da yetmez: PIN'iniz sizin
+  değil onun girişini imzalar. Donanım anahtarlarında da böyledir. Hangi
   sitelerde passkey olduğu `~/.local/share/linux-pin-tpm` içinde okunabilir.
 - **Aynı bilgisayardaki başkaları.** Sistem, güvenlik anahtarlarını ekran başındaki
   kullanıcıya verir. Kullanıcı değiştirince diğeri de anahtarınıza istek
   gönderebilir, ama PIN'iniz olmadan imza alamaz.
 - **Şifresiz disk.** Diski söken biri dosyaları okuyabilir ve sistemi değiştirebilir.
+  PIN'in anahtarı açılış bütünlüğüne (PCR) bağlı değildir; TPM değiştirilmiş bir
+  sistemi ayırt etmez.
 - **Kayıt anı.** İlk PIN tanımlanırken TPM'in yerinde başka bir şey varsa
   anlaşılmaz.
 - **`--insecure-swtpm`.** Bu makinedeki her program simülatöre bağlanıp içindeki

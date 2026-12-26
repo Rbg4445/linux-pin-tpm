@@ -123,6 +123,7 @@ impl Service {
                 };
                 self.store.set_key(req.uid, &key)?;
                 self.store.set_record(req.uid, None)?;
+                eprintln!("uid {caller} set the PIN of uid {}", req.uid);
                 Ok(Status::Ok)
             }
             Op::PasskeyCreate | Op::PasskeySign => Ok(Status::Invalid),
@@ -132,6 +133,7 @@ impl Service {
             }
             Op::Remove => {
                 self.store.remove(req.uid)?;
+                eprintln!("uid {caller} removed the PIN of uid {}", req.uid);
                 Ok(Status::Ok)
             }
             Op::Verify => match self.store.key(req.uid)? {

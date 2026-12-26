@@ -4,7 +4,7 @@ Issues and pull requests are welcome, in English or Turkish.
 
 ## Test it on a real TPM
 
-This is what the project needs most: so far it has only run on virtual TPMs.
+This is what the project needs most: so far it has run on only one real chip.
 
 **Before you start**
 

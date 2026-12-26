@@ -1,4 +1,5 @@
 use linux_pin_tpm::{Op, Pin, Reply, Request, Status, client};
+use rustix::process::{DumpableBehavior, set_dumpable_behavior};
 use std::{error::Error, io, process::ExitCode, time::Duration};
 
 const USAGE: &str = "\
@@ -55,6 +56,8 @@ fn main() -> ExitCode {
 }
 
 fn run(op: Op, uid: u32, root: bool, stdin: bool, socket: &str) -> Result<Reply, Box<dyn Error>> {
+    // Other programs of the same user must not read the PIN from our memory.
+    set_dumpable_behavior(DumpableBehavior::NotDumpable)?;
     let mut req = Request { op, uid, pin: None, new_pin: None };
     if op == Op::Verify || (op == Op::SetPin && !root) {
         req.pin = Some(read_pin("PIN: ", stdin)?);
@@ -92,7 +95,11 @@ fn report(op: Op, reply: Reply) -> ExitCode {
     let left = reply.attempts_left;
     let (code, text) = match (reply.status, op) {
         (Status::Ok, Op::Verify) => (0, "PIN accepted".into()),
-        (Status::Ok, Op::SetPin) => (0, "PIN set".into()),
+        (Status::Ok, Op::SetPin) => (
+            0,
+            "PIN set\nIf your password is also just 6 to 12 digits, leave the PIN empty before typing it."
+                .into(),
+        ),
         (Status::Ok, Op::Status) => (0, format!("PIN is set, {left} attempts left")),
         (Status::Ok, Op::Reset) => (0, "failed attempts cleared".into()),
         (Status::Ok, Op::Remove) => (0, "PIN removed".into()),

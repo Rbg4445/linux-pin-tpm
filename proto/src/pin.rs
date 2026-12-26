@@ -48,7 +48,31 @@ impl Pin {
             [1, 9].contains(&step) && d.windows(2).all(|w| (w[1] + 10 - w[0]) % 10 == step);
         let repeats = (1..=4).any(|n| d.iter().zip(&d[n..]).all(|(a, b)| a == b));
         let distinct = (b'0'..=b'9').filter(|digit| d.contains(digit)).count();
-        sequence || (repeats && d.len() % 2 == 0) || distinct <= 2 || COMMON.contains(&&**self.0)
+        sequence
+            || (repeats && d.len() % 2 == 0)
+            || distinct <= 2
+            || COMMON.contains(&&**self.0)
+            || self.is_date()
+    }
+}
+
+impl Pin {
+    /// Birthdays are the first thing to try for someone who knows the user.
+    fn is_date(&self) -> bool {
+        let number = |from: usize, len: usize| {
+            self.as_bytes()[from..][..len].iter().fold(0, |n, d| n * 10 + u32::from(d - b'0'))
+        };
+        let day_and_month = |from: usize| {
+            let (a, b) = (number(from, 2), number(from + 2, 2));
+            let fits = |day, month| (1..=31).contains(&day) && (1..=12).contains(&month);
+            fits(a, b) || fits(b, a)
+        };
+        let year = |from| (1900..2100).contains(&number(from, 4));
+        match self.0.len() {
+            6 => day_and_month(0) || day_and_month(2),
+            8 => (day_and_month(0) && year(4)) || (year(0) && day_and_month(4)),
+            _ => false,
+        }
     }
 }
 
@@ -95,6 +119,11 @@ mod tests {
             "1234567890",
             "100000",
             "159753",
+            "170895",
+            "083195",
+            "950817",
+            "17081995",
+            "20010917",
         ] {
             assert!(weak(pin), "{pin}");
         }

@@ -5,9 +5,10 @@ use crate::keys::KeyError;
 use linux_pin_tpm_proto::Pin;
 use serde::Serialize;
 use std::{
-    io::{BufRead, BufReader, Write},
-    path::PathBuf,
-    process::{Child, Command, Stdio},
+    io::{self, BufRead, BufReader, Write},
+    os::{fd::OwnedFd, unix::net::UnixStream},
+    path::{Path, PathBuf},
+    process::{Child, Command},
     sync::{
         atomic::{AtomicBool, Ordering},
         mpsc::{RecvTimeoutError, channel},
@@ -74,23 +75,40 @@ enum Message<'a> {
     Problem(&'static str),
 }
 
-struct Running(Child);
+struct Running {
+    program: Child,
+    input: UnixStream,
+}
 
 impl Running {
+    /// Sockets, not pipes: until the window has protected itself, other programs
+    /// of the user could open its pipes through /proc and keep them.
+    fn start(program: &Path) -> io::Result<(Running, UnixStream)> {
+        let (input, stdin) = UnixStream::pair()?;
+        let (output, stdout) = UnixStream::pair()?;
+        let program = Command::new(program)
+            .stdin(OwnedFd::from(stdin))
+            .stdout(OwnedFd::from(stdout))
+            .spawn()?;
+        Ok((Running { program, input }, output))
+    }
+
     fn say(&mut self, message: &Message) -> bool {
         let mut line = serde_json::to_vec(message).expect("plain data");
         line.push(b'\n');
-        self.0.stdin.as_mut().is_some_and(|i| i.write_all(&line).and_then(|()| i.flush()).is_ok())
+        self.input.write_all(&line).is_ok()
     }
 
     fn close(mut self) {
-        let _ = self.0.kill();
-        let _ = self.0.wait();
+        let _ = self.program.kill();
+        let _ = self.program.wait();
     }
 
     /// Lets it finish what it shows, without making the browser wait.
-    fn leave(mut self) {
-        thread::spawn(move || self.0.wait());
+    fn leave(self) {
+        let Running { mut program, input } = self;
+        drop(input);
+        thread::spawn(move || program.wait());
     }
 }
 
@@ -101,17 +119,14 @@ impl Window {
         cancel: &AtomicBool,
         attempt: &mut Attempt,
     ) -> Result<(), Refusal> {
-        let child =
-            Command::new(&self.program).stdin(Stdio::piped()).stdout(Stdio::piped()).spawn();
-        let mut window = match child {
-            Ok(child) => Running(child),
+        let (mut window, output) = match Running::start(&self.program) {
+            Ok(started) => started,
             Err(e) => {
                 eprintln!("cannot open {}: {e}", self.program.display());
                 return Err(Refusal::Failed);
             }
         };
         let (sender, answers) = channel();
-        let output = window.0.stdout.take().expect("it is a pipe");
         thread::spawn(move || {
             let mut output = BufReader::with_capacity(64, output);
             loop {
@@ -186,4 +201,24 @@ impl Ask for Window {
 fn parse(line: &str) -> Option<(usize, Pin)> {
     let (account, pin) = line.trim_end().strip_prefix("pin ")?.split_once(' ')?;
     Some((account.parse().ok()?, Pin::new(pin.to_owned()).ok()?))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::fs;
+
+    #[test]
+    fn nobody_can_open_the_way_the_pin_takes() {
+        let (window, _output) = Running::start(Path::new("cat")).unwrap();
+        let fds = PathBuf::from(format!("/proc/{}/fd", window.program.id()));
+        for fd in ["0", "1"] {
+            assert!(fs::read_link(fds.join(fd)).unwrap().to_str().unwrap().starts_with("socket:"));
+            let options = [(true, false), (false, true)];
+            for (read, write) in options {
+                assert!(fs::OpenOptions::new().read(read).write(write).open(fds.join(fd)).is_err());
+            }
+        }
+        window.close();
+    }
 }

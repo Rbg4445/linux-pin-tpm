@@ -21,6 +21,9 @@ use zeroize::Zeroizing;
 /// Set once this module has let the user in.
 const GRANTED: &CStr = c"linux_pin_tpm_granted";
 
+/// What the daemon says is left when no wrong PIN was tried.
+const ATTEMPTS: u8 = 5;
+
 /// # Safety
 /// Called by libpam with a valid handle and `argc` valid arguments.
 #[unsafe(no_mangle)]
@@ -64,14 +67,14 @@ fn authenticate(pam: &Pam, socket: PathBuf) -> c_int {
     if !may_use_pin(pam, &name, uid) {
         return ffi::PAM_IGNORE;
     }
-    match ask(&socket, Op::Status, uid, None, 2) {
-        Some((Status::Ok, _)) => {}
+    let before = match ask(&socket, Op::Status, uid, None, 2) {
+        Some((Status::Ok, left)) => left,
         Some((Status::Blocked, _)) => {
             pam.error(c"PIN is blocked after too many wrong attempts. Use your password.");
             return ffi::PAM_IGNORE;
         }
         _ => return ffi::PAM_IGNORE,
-    }
+    };
     let Some(answer) = pam.ask_secret(c"PIN (or password): ") else {
         return ffi::PAM_IGNORE;
     };
@@ -91,6 +94,9 @@ fn authenticate(pam: &Pam, socket: PathBuf) -> c_int {
         Some((Status::Ok, _)) => {
             pam.set_flag(GRANTED);
             pam.log(libc::LOG_NOTICE, c"PIN accepted");
+            if before < ATTEMPTS {
+                pam.error(c"Wrong PINs were tried before this one. If that was not you, change your password and PIN.");
+            }
             ffi::PAM_SUCCESS
         }
         Some((Status::WrongPin, left)) => {

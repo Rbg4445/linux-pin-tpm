@@ -31,12 +31,15 @@ in this repository's Security tab.
 8. The PIN does not stay in the memory of the daemon or the PAM module. The TPM
    library does not wipe its own copies, so this depends on the `GLIBC_TUNABLES`
    line in the service file; do not remove it. KDE's lock screen does not wipe what
-   was typed from its own memory; that is true for passwords as well.
+   was typed from its own memory, and neither does the passkey window until it
+   closes; that is true for passwords as well.
 
 9. The TPM signs with a passkey only after the PIN of the same user. Not even
    `root` gets a signature by setting a new PIN: that makes the passkeys useless.
 10. Users never get `/dev/uhid` itself, with which one could create a keyboard and
-    type. `linux-pin-tpm-uhid` creates one security key for each and nothing else.
+    type. `linux-pin-tpm-uhid` creates one security key and nothing else, and only
+    for a user who has a PIN and sits at the screen. The system gives every security
+    key to that person's browser, so others must not be able to add one.
 
 ## What it does not protect against
 
@@ -44,14 +47,28 @@ in this repository's Security tab.
   local session check, just as it can with a password. The right PIN resets the
   counter, so it can try a few more PINs after each login; do not choose one that
   can be guessed, such as a birthday.
+- **One PIN for `sudo` and websites.** Such malware can also change how the passkey
+  window is started and read the PIN you type for a website. If you use the PIN for
+  `sudo`, it can then become `root`. To avoid that, use the PIN for only one of the
+  two: `./setup.sh disable sudo`.
+- **After a break-in, a new password is not enough.** The PIN stays valid. Also run
+  `sudo linux-pin-tpm remove --uid NUMBER` for every account, which makes its
+  passkeys useless, so remove them from the websites first. The daemon logs who sets
+  or removes a PIN.
+- **Installing from a folder you can write to.** Malware in your account can change
+  `setup.sh` or the built programs before you install them with `sudo`.
 - **The same malware and passkeys.** It can open the PIN window for a website of
-  its choice, or imitate it. Look at the website's name before you type the PIN.
+  its choice, or imitate it. Look at the website's name before you type the PIN. Even
+  that does not help if it asks for the same website just before your browser does:
+  then your PIN signs its login, not yours. Hardware keys share this weakness.
   Which websites have a passkey is readable in `~/.local/share/linux-pin-tpm`.
 - **Other people at the same computer.** The system gives security keys to whoever
   sits at the screen. After switching users, the other one can ask your security
   key too, though not without your PIN.
 - **An unencrypted disk.** Whoever takes it out can read the files and change the
   system.
+  The PIN's key is not tied to the boot measurements (PCRs), so the TPM does not
+  notice a changed system.
 - **The moment of enrollment.** If something else sits in the TPM's place when the
   first PIN is set, nobody notices.
 - **`--insecure-swtpm`.** Any program on the machine can connect to the simulator,

@@ -8,6 +8,7 @@ license.workspace = true
 
 [dependencies]
 ciborium = "0.2"
+libc = "0.2"
 linux-pin-tpm-proto = { path = "../proto" }
 rustix = { version = "1", features = ["event", "fs", "net", "process", "rand"] }
 serde = { version = "1", features = ["derive"] }

@@ -351,6 +351,7 @@ name = "linux-pin-tpm-passkey"
 version = "0.5.0"
 dependencies = [
  "ciborium",
+ "libc",
  "linux-pin-tpm-proto",
  "p256",
  "rustix",

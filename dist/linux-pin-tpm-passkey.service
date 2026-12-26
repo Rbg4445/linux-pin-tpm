@@ -2,6 +2,8 @@
 Description=Passkeys behind the TPM PIN (experimental)
 PartOf=graphical-session.target
 After=graphical-session.target
+# Refused while someone else sits at the screen; keep trying.
+StartLimitIntervalSec=0
 
 [Service]
 ExecStart=/usr/local/bin/linux-pin-tpm-passkey

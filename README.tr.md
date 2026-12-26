@@ -17,10 +17,10 @@ doğrular, şifren yedekte kalır.
 ve sanal TPM ile. Hareketli görüntülerdeki yazılar İngilizce.</sub>
 
 > [!WARNING]
-> **Deneysel bir projedir. Şifreyle girişi kapatmayın.** Gerçek bir TPM çipinde
-> henüz denenmedi. `sudo` ve KDE kilit ekranı (Plasma 6.8.4) yalnızca ekransız bir
-> Arch kapsayıcısında, sanal TPM ile denendi. Kod Claude (yapay zekâ) yardımıyla
-> yazıldı, bağımsız bir uzman henüz incelemedi.
+> **Deneysel bir projedir. Şifreyle girişi kapatmayın.** Gerçek TPM çipinde
+> şimdilik [tek bir bilgisayarda](#gerçek-çipte-deneme) denendi; KDE kilit ekranı
+> (Plasma 6.8.4) ise yalnızca ekransız bir Arch kapsayıcısında, sanal TPM ile. Kod
+> Claude (yapay zekâ) yardımıyla yazıldı, bağımsız bir uzman henüz incelemedi.
 >
 > **Kullanmak kendi sorumluluğunuzdadır.** Hiçbir garanti verilmez. Veri kaybı,
 > hesabınıza girememe veya hesabınıza izinsiz girilmesi gibi zararlardan,
@@ -107,9 +107,23 @@ dosyalarını kopyalamaz veya değiştirmez. Kutuda bir sorun çıkarsa Plasma'n
 normal kilit ekranı kalır. Deneme: `kde/test/run.sh`
 (sahte girişle, pencere açmaz).
 
+## Gerçek çipte deneme
+
+26 Aralık 2026, Intel 12. nesil bir masaüstü bilgisayar, CachyOS, Plasma 6.8.4:
+
+| Deneme | Sonuç |
+|---|---|
+| PIN belirleme, doğru PIN, servisi yeniden başlatma | ✅ |
+| Yanlış PIN reddedildi, çipin kendi sayacı 0'dan 1'e çıktı | ✅ |
+| `sudo`: PIN ile, boş PIN'den sonra şifreyle, servis kapalıyken şifreyle | ✅ |
+| webauthn.io'da passkey oluşturma | ✅ |
+| Kilit ekranı, 5 yanlıştan sonraki engel, yeniden başlatma, kaldırma | Bu çipte henüz denenmedi |
+
+Tek bir bilgisayar, başka çiplerde de çalışacağını göstermez.
+
 ## Katkı
 
-En çok gerçek TPM çipinde deneyecek ve kodu inceleyecek kişilere ihtiyaç var:
+En çok başka TPM çiplerinde deneyecek ve kodu inceleyecek kişilere ihtiyaç var:
 [CONTRIBUTING.md](CONTRIBUTING.md) (İngilizce). Kod ve belgeler Claude (yapay zekâ)
 yardımıyla yazıldı; bağımsız bir uzman henüz incelemedi.
 
@@ -117,8 +131,9 @@ yardımıyla yazıldı; bağımsız bir uzman henüz incelemedi.
 
 `./setup.sh enable passkey`, tarayıcılara TPM'in içinde duran bir güvenlik anahtarı
 gösterir. Bir pencere PIN'ini sorar; PIN olmadan TPM'in kendisi imza atmaz. Ayrıca
-C++ derleyicisi ve Qt 6 gerekir. Şimdilik yalnızca Chromium ve Firefox'la,
-bir deneme sitesinde ve aynı sanal ortamda denendi.
+C++ derleyicisi ve Qt 6 gerekir. Chromium ve Firefox'la aynı sanal
+ortamda, bir deneme sitesinde denendi; gerçek çipte webauthn.io'da passkey
+oluşturuldu.
 
 ![Chromium'da passkey oluşturma ve onunla giriş](docs/passkey.gif)
 
@@ -136,7 +151,7 @@ bir deneme sitesinde ve aynı sanal ortamda denendi.
 
 ## Yol haritası
 
-Gerçek TPM çipinde ve gerçek sitelerde denemek, Arch paketini yayımlamak, açılışta PIN.
+Başka TPM çiplerinde ve daha çok sitede denemek, Arch paketini yayımlamak, açılışta PIN.
 
 ## Lisans
 

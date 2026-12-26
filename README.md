@@ -17,10 +17,11 @@ computer checks the PIN, and your password stays as the fallback.
 and a virtual TPM.</sub>
 
 > [!WARNING]
-> **Experimental. Keep your password login.** This has not been tried on a real
-> TPM chip yet. `sudo` and the KDE lock screen (Plasma 6.8.4) were only tested in
-> a headless Arch container with a virtual TPM. No independent expert has
-> reviewed the code, which was written with the help of Claude, an AI.
+> **Experimental. Keep your password login.** So far it has run on a real
+> TPM chip in [one computer](#tried-on-a-real-chip). The KDE lock screen (Plasma
+> 6.8.4) was only tested in a headless Arch container with a virtual TPM. No
+> independent expert has reviewed the code, which was written with the help of
+> Claude, an AI.
 >
 > **Use it at your own risk.** It comes without any warranty, and the authors are
 > not liable for any damage, such as lost data, being locked out or a break-in, as
@@ -104,12 +105,28 @@ By hand:
 
 What it protects against and what it does not: [SECURITY.md](SECURITY.md).
 
+## Tried on a real chip
+
+26 December 2026, a desktop computer with a 12th generation Intel processor,
+CachyOS, Plasma 6.8.4:
+
+| Test | Result |
+|---|---|
+| Setting a PIN, the right PIN, restarting the daemon | ✅ |
+| A wrong PIN is refused, and the chip's own counter goes from 0 to 1 | ✅ |
+| `sudo`: with the PIN, with the password after an empty PIN, with the password while the daemon is stopped | ✅ |
+| Creating a passkey on webauthn.io | ✅ |
+| Lock screen, the block after 5 wrong PINs, a reboot, uninstalling | Not yet tried on this chip |
+
+One computer does not show that it works on other chips.
+
 ## Passkeys (first version)
 
 `./setup.sh enable passkey` shows browsers a security key that lives in the TPM.
 A window asks for your PIN, and the TPM itself refuses to sign without it. This
-also needs a C++ compiler and Qt 6. So far it was only tried with Chromium and
-Firefox on a demo site, in the same test setup as the rest.
+also needs a C++ compiler and Qt 6. It was tried with Chromium and Firefox
+on a demo site in the virtual test setup, and a passkey was created on
+webauthn.io with a real chip.
 
 ![Creating a passkey and signing in with it in Chromium](docs/passkey.gif)
 
@@ -126,7 +143,7 @@ Firefox on a demo site, in the same test setup as the rest.
 
 ## Roadmap
 
-Testing on real TPM chips and real websites, publishing the Arch package, the PIN at boot.
+Testing on more TPM chips and more websites, publishing the Arch package, the PIN at boot.
 
 ## License
 

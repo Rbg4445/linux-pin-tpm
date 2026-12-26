@@ -4,6 +4,11 @@
 
 [Türkçe](README.tr.md)
 
+[![Tests](https://github.com/Rbg4445/linux-pin-tpm/actions/workflows/check.yml/badge.svg?branch=main)](https://github.com/Rbg4445/linux-pin-tpm/actions/workflows/check.yml)
+[![last commit](https://img.shields.io/github/last-commit/Rbg4445/linux-pin-tpm?label=last%20commit&color=3f6f9f)](https://github.com/Rbg4445/linux-pin-tpm/commits/main)
+[![stars](https://img.shields.io/github/stars/Rbg4445/linux-pin-tpm?style=flat&label=stars&color=3f6f9f)](https://github.com/Rbg4445/linux-pin-tpm/stargazers)
+[![open issues](https://img.shields.io/github/issues/Rbg4445/linux-pin-tpm?label=open%20issues&color=3f6f9f)](https://github.com/Rbg4445/linux-pin-tpm/issues)
+
 Sign in with a PIN on Linux, like Windows Hello: the TPM 2.0 chip in your
 computer checks the PIN, and your password stays as the fallback.
 
@@ -140,6 +145,12 @@ webauthn.io with a real chip.
   up. They are lost with the TPM, when the PIN is removed, and when `root` sets a
   new one. Changing the PIN yourself keeps them.
 - Websites see a security key, not a built-in one. Some may not accept it.
+
+## In numbers
+
+![Number of tests, lines of code and commits, with charts per day and per language](https://raw.githubusercontent.com/Rbg4445/linux-pin-tpm/stats/en.svg)
+
+<sub>Redrawn every day and after every change by [a workflow](.github/workflows/stats.yml).</sub>
 
 ## Roadmap
 

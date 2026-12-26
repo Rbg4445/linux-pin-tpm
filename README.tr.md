@@ -23,8 +23,8 @@ ve sanal TPM ile. Hareketli görüntülerdeki yazılar İngilizce.</sub>
 
 > [!WARNING]
 > **Deneysel bir projedir. Şifreyle girişi kapatmayın.** Gerçek TPM çipinde
-> şimdilik [tek bir bilgisayarda](#gerçek-çipte-deneme) denendi; KDE kilit ekranı
-> (Plasma 6.8.4) ise yalnızca ekransız bir Arch kapsayıcısında, sanal TPM ile. Kod
+> şimdilik [tek bir bilgisayarda](#gerçek-çipte-deneme) denendi; KDE kilit ekranındaki
+> PIN kutusu (Plasma 6.8.4) ise yalnızca ekransız bir Arch kapsayıcısında, sanal TPM ile. Kod
 > Claude (yapay zekâ) yardımıyla yazıldı, bağımsız bir uzman henüz incelemedi.
 >
 > **Kullanmak kendi sorumluluğunuzdadır.** Hiçbir garanti verilmez. Veri kaybı,
@@ -122,7 +122,8 @@ normal kilit ekranı kalır. Deneme: `kde/test/run.sh`
 | Yanlış PIN reddedildi, çipin kendi sayacı 0'dan 1'e çıktı | ✅ |
 | `sudo`: PIN ile, boş PIN'den sonra şifreyle, servis kapalıyken şifreyle | ✅ |
 | webauthn.io'da passkey oluşturma | ✅ |
-| Kilit ekranı, 5 yanlıştan sonraki engel, yeniden başlatma, kaldırma | Bu çipte henüz denenmedi |
+| Plasma kilit ekranını, Plasma'nın kendi şifre alanına yazılan PIN ile açma | ✅ |
+| Kilit ekranındaki PIN kutusu, 5 yanlıştan sonraki engel, yeniden başlatma, kaldırma | Bu çipte henüz denenmedi |
 
 Tek bir bilgisayar, başka çiplerde de çalışacağını göstermez.
 

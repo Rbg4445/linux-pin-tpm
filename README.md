@@ -23,8 +23,9 @@ and a virtual TPM.</sub>
 
 > [!WARNING]
 > **Experimental. Keep your password login.** So far it has run on a real
-> TPM chip in [one computer](#tried-on-a-real-chip). The KDE lock screen (Plasma
-> 6.8.4) was only tested in a headless Arch container with a virtual TPM. No
+> TPM chip in [one computer](#tried-on-a-real-chip). Its PIN box for the KDE lock
+> screen (Plasma 6.8.4) was only tested in a headless Arch container with a virtual
+> TPM. No
 > independent expert has reviewed the code, which was written with the help of
 > Claude, an AI.
 >
@@ -121,7 +122,8 @@ CachyOS, Plasma 6.8.4:
 | A wrong PIN is refused, and the chip's own counter goes from 0 to 1 | ✅ |
 | `sudo`: with the PIN, with the password after an empty PIN, with the password while the daemon is stopped | ✅ |
 | Creating a passkey on webauthn.io | ✅ |
-| Lock screen, the block after 5 wrong PINs, a reboot, uninstalling | Not yet tried on this chip |
+| Unlocking the Plasma lock screen with the PIN, typed into Plasma's own password field | ✅ |
+| The PIN box on the lock screen, the block after 5 wrong PINs, a reboot, uninstalling | Not yet tried on this chip |
 
 One computer does not show that it works on other chips.
 

@@ -22,7 +22,7 @@ linux-pin-tpm-proto = { path = "proto" }
 p256 = { version = "0.13", default-features = false, features = ["ecdsa"] }
 rpassword = "7"
 rustix = { version = "1", features = ["net", "process", "rand"] }
-sha2 = "0.10"
+sha2 = "0.11"
 tss-esapi = "7"
 zeroize = "1"
 

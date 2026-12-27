@@ -24,7 +24,8 @@ users:
   - name: root
     ssh_authorized_keys: ["$(cat "$work/key.pub")"]
   - name: tester
-    groups: wheel
+    groups: [wheel, sudo]
+    sudo: ALL=(ALL) ALL
     lock_passwd: false
     plain_text_passwd: correct horse
     ssh_authorized_keys: ["$(cat "$work/key.pub")"]
@@ -65,10 +66,10 @@ cd /home/tester/source
 install=$(./setup.sh packages)
 install=${install#sudo }
 case $install in
-    dnf*) add="dnf install -y -q" build=rpm extra="rpm-build polkit python3 audit" ;;
-    zypper*) add="zypper -qn install --allow-unsigned-rpm" build=rpm extra="rpm-build polkit python3 audit" ;;
+    dnf*) add="dnf install -y -q" build=rpm extra="rpm-build polkit python3 audit tpm2-tools" ;;
+    zypper*) add="zypper -qn install --allow-unsigned-rpm" build=rpm extra="rpm-build polkit python3 audit tpm2.0-tools" ;;
     apt*) apt-get -q update; export DEBIAN_FRONTEND=noninteractive
-        add="apt-get install -yq" build=deb extra="dpkg-dev polkitd pkexec python3" ;;
+        add="apt-get install -yq" build=deb extra="dpkg-dev polkitd pkexec python3 tpm2-tools" ;;
 esac
 {
     $add ${install#* install } $extra
@@ -77,6 +78,8 @@ esac
     $add ./package/pinguin[-_]*
 } >/var/tmp/build.log 2>&1 || { tail -40 /var/tmp/build.log; exit 1; }
 ls package
+# The simulated chip allows 3 wrong PINs, of which the daemon uses 2. Real ones allow 32.
+tpm2_dictionarylockout --setup-parameters --max-tries=32 --recovery-time=600 --lockout-recovery-time=600
 # The test user is logged in at the screen, as someone at a desktop would be.
 mkdir -p /etc/systemd/system/getty@tty1.service.d
 cat >/etc/systemd/system/getty@tty1.service.d/login.conf <<'UNIT'
@@ -101,8 +104,8 @@ part() {
         ! root 'grep -q ^exit /var/tmp/result' 2>/dev/null || break
         sleep 2
     done
-    root 'cat /var/tmp/result' || true
-    root 'grep -q "^exit 0$" /var/tmp/result' || { echo "FAILED: $1"; failed=1; }
+    root 'cat /var/tmp/result; tpm2_getcap properties-variable 2>/dev/null | grep -E "LOCKOUT_COUNTER|MAX_AUTH_FAIL"' || true
+    root 'grep -q "^exit 0$" /var/tmp/result' || { echo "FAILED: $1"; failed=1; root "journalctl -b -u linux-pin-tpmd --no-pager -o cat | tail -15" || true; }
 }
 failed=0
 part setup

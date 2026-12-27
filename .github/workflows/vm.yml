@@ -23,8 +23,25 @@ jobs:
       matrix:
         include:
           - name: Fedora 45
-            image: https://dl.fedoraproject.org/pub/fedora/linux/releases/45/Cloud/x86_64/images/Fedora-Cloud-Base-Generic-45-1.4.x86_64.qcow2
-            sha256: 50bdc5e70f6a24f540932d15411c1c6ae9fcfa40fb990d876d83c5cc823b2ad0
+            folder: https://dl.fedoraproject.org/pub/fedora/linux/releases/45/Cloud/x86_64/images
+            image: Fedora-Cloud-Base-Generic-45-1.4.x86_64.qcow2
+            sums: Fedora-Cloud-45-1.4-x86_64-CHECKSUM
+          - name: Ubuntu 26.04
+            folder: https://cloud-images.ubuntu.com/releases/26.04/release
+            image: ubuntu-26.04-server-cloudimg-amd64.img
+            sums: SHA256SUMS
+          - name: Debian 13
+            folder: https://cloud.debian.org/images/cloud/trixie/latest
+            image: debian-13-generic-amd64.qcow2
+            sums: SHA512SUMS
+          - name: openSUSE Tumbleweed
+            folder: https://download.opensuse.org/tumbleweed/appliances
+            image: openSUSE-Tumbleweed-Minimal-VM.x86_64-Cloud.qcow2
+            sums: openSUSE-Tumbleweed-Minimal-VM.x86_64-Cloud.qcow2.sha256
+          - name: openSUSE Leap 16.0
+            folder: https://download.opensuse.org/distribution/leap/16.0/appliances
+            image: Leap-16.0-Minimal-VM.x86_64-Cloud.qcow2
+            sums: Leap-16.0-Minimal-VM.x86_64-Cloud.qcow2.sha256
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -34,9 +51,14 @@ jobs:
           sudo apt-get install -yq --no-install-recommends qemu-system-x86 qemu-utils swtpm swtpm-tools cloud-image-utils
           sudo chmod 666 /dev/kvm
       - run: |
-          curl -fsSL --retry 3 -o /tmp/image.qcow2 "$IMAGE"
-          echo "$SHA256  /tmp/image.qcow2" | sha256sum -c
+          cd /tmp
+          curl -fsSL --retry 3 -O "$FOLDER/$IMAGE"
+          curl -fsSL --retry 3 "$FOLDER/$SUMS" | grep -F "$IMAGE" | grep -v '^#' >sum
+          case $SUMS in SHA512*) sha512sum -c sum ;; *) sha256sum -c sum ;; esac
+        env:
+          FOLDER: ${{ matrix.folder }}
+          IMAGE: ${{ matrix.image }}
+          SUMS: ${{ matrix.sums }}
+      - run: tests/vm.sh "/tmp/$IMAGE"
         env:
           IMAGE: ${{ matrix.image }}
-          SHA256: ${{ matrix.sha256 }}
-      - run: tests/vm.sh /tmp/image.qcow2

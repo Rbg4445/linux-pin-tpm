@@ -43,6 +43,7 @@ def run(command, *answers, seconds=60):
         output += "\n(took too long)"
     os.close(terminal)
     code = os.waitstatus_to_exitcode(os.waitpid(pid, 0)[1])
+    output = re.sub(r"\x1b\[[0-9;?]*[A-Za-z]", "", output)  # colours
     return (code if not answers else f"{code}, never asked {answers[0][0]!r}"), output
 
 

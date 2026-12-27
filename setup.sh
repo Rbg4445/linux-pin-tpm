@@ -164,6 +164,15 @@ check_system() {
         "burada /usr salt okunur (Fedora Atomic, SteamOS, MicroOS gibi); henüz desteklenmiyor"
 }
 
+# Some systems (openSUSE) let sudo ask for the password of root instead of one's own.
+# Then sudo never asks for the user's PIN either.
+sudo_wants_root() {
+    local last
+    [ -n "${SUDO_USER:-}" ] || return 1
+    last=$(LC_ALL=C sudo -n -l -U "$SUDO_USER" 2>/dev/null | grep -oE '!?\<(targetpw|rootpw|runaspw)\>' | tail -n 1) || return 1
+    [[ $last != !* ]]
+}
+
 # put MODE SOURCE TARGET: the target is the old file or the whole new one, even
 # if the power fails.
 put() {
@@ -231,6 +240,10 @@ enable() {
     put "$(stat -c %a "$source")" "$tmp" "$file"
     rm -f "$tmp"
     say "$1 offers the PIN ($file)" "$1 artık PIN soruyor ($file)"
+    if [ "$1" = sudo ] && sudo_wants_root; then
+        say "but sudo asks for root's password here, not for yours, so it will not ask for your PIN; on openSUSE the package sudo-policy-wheel-auth-self changes that for the group wheel" \
+        "ama burada sudo senin değil root'un şifresini istiyor, bu yüzden PIN'ini sormaz; openSUSE'de sudo-policy-wheel-auth-self paketi bunu wheel grubu için değiştirir"
+    fi
     others=$(skipped "$file")
     [ -z "$others" ] || say "note: the PIN is enough by itself there; it skips $others" \
         "dikkat: orada PIN tek başına yeter, şunlar atlanır: $others"

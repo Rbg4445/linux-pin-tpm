@@ -113,6 +113,18 @@ setup enable sudo || fail "enable: $(cat /run/out)"
 setup disable sudo || fail "disable: $(cat /run/out)"
 same "a comment"
 
+start "sudo that wants the password of root"
+mkdir -p /run/fake
+printf 'auth include system-auth\n' >$PAM/sudo
+for case in 'targetpw yes' '!targetpw no' 'env_reset no' 'targetpw,!targetpw no' 'rootpw yes'; do
+    printf '#!/bin/sh\necho "    env_reset, %s"\n' "${case% *}" >/run/fake/sudo
+    chmod 755 /run/fake/sudo
+    PATH=/run/fake:$PATH SUDO_USER=someone SUDO_UID=1000 setup enable sudo || fail "enable: $(cat /run/out)"
+    grep -q "root's password\|root'un şifresini" /run/out && got=yes || got=no
+    [ $got = "${case#* }" ] || fail "sudo with $case: warned $got"
+    setup disable sudo
+done
+
 start "a module that does not load"
 echo 'auth include system-auth' >$PAM/sudo
 echo broken >$modules/$MODULE

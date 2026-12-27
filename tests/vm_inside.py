@@ -19,7 +19,7 @@ ASK_PIN, ASK_PASSWORD = r"PIN \(or password\): ", r"[Pp]assword[^\n]*: "
 failed = False
 
 
-def run(command, *answers, seconds=60):
+def run(command, *answers, seconds=20):
     """Runs the command; answers are (question, text) in order. Returns (code, output)."""
     pid, terminal = pty.fork()
     if pid == 0:
@@ -55,15 +55,15 @@ def check(name, good, output=""):
         print("       | " + output.replace("\r", "").replace("\n", "\n       | "), flush=True)
 
 
-def expect(name, command, *answers, code=0, says=r"", never=r"$^"):
-    got, output = run(command, *answers)
+def expect(name, command, *answers, code=0, says=r"", never=r"$^", seconds=20):
+    got, output = run(command, *answers, seconds=seconds)
     check(name, got == code and re.search(says, output) and not re.search(never, output), f"{got}\n{output}")
 
 
 def root(*command):
     """As root, with the password."""
     run(["sudo", "-k"])
-    return run(["sudo", *command], (r"(PIN \(or password\)|[Pp]assword[^\n]*): ", PASSWORD))
+    return run(["sudo", *command], (r"(PIN \(or password\)|[Pp]assword[^\n]*): ", PASSWORD), seconds=60)
 
 
 SUDO = ["sudo", "sh", "-c", "echo I am $(id -un)"]
@@ -98,6 +98,7 @@ if part == "setup":
         ("New PIN: ", PIN),
         ("Repeat new PIN: ", PIN),
         says="daemon installed and running",
+        seconds=60,
     )
     for place in "sudo", "admin":
         code, output = root("linux-pin-tpm-setup", "enable", place)

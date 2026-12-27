@@ -27,6 +27,7 @@ users:
     groups: [wheel, sudo]
     sudo: ALL=(ALL) ALL
     lock_passwd: false
+    shell: /bin/bash
     plain_text_passwd: correct horse
     ssh_authorized_keys: ["$(cat "$work/key.pub")"]
 TEXT
@@ -67,7 +68,7 @@ install=$(./setup.sh packages)
 install=${install#sudo }
 case $install in
     dnf*) add="dnf install -y -q" build=rpm extra="rpm-build polkit python3 audit tpm2-tools" ;;
-    zypper*) add="zypper -qn install --allow-unsigned-rpm" build=rpm extra="rpm-build polkit python3 audit tpm2.0-tools" ;;
+    zypper*) add="zypper -qn install --allow-unsigned-rpm" build=rpm extra="rpm-build polkit python3 audit tpm2.0-tools sudo-policy-wheel-auth-self" ;;
     apt*) apt-get -q update; export DEBIAN_FRONTEND=noninteractive
         add="apt-get install -yq" build=deb extra="dpkg-dev polkitd pkexec python3 tpm2-tools" ;;
 esac
@@ -100,7 +101,7 @@ TEXT
 part() {
     step "$1"
     root "rm -f /var/tmp/result; echo $1 >/var/tmp/part; chmod 644 /var/tmp/part; systemctl restart getty@tty1"
-    for _ in $(seq 60); do
+    for _ in $(seq 45); do
         ! root 'grep -q ^exit /var/tmp/result' 2>/dev/null || break
         sleep 2
     done
@@ -109,10 +110,11 @@ part() {
 }
 failed=0
 part setup
+[ $failed = 0 ] || exit 1
 part logins
 
 step "over SSH the PIN is not asked for"
-ssh "${options[@]}" -tt tester@127.0.0.1 'LC_ALL=C timeout 5 sudo -k id' </dev/null >"$work/remote" 2>&1 || true
+timeout 20 ssh "${options[@]}" -tt tester@127.0.0.1 'LC_ALL=C timeout --foreground 5 sudo id' </dev/null >"$work/remote" 2>&1 || true
 tr -d '\r' <"$work/remote"; echo
 grep -qi password "$work/remote" && ! grep -q PIN "$work/remote" || { echo "FAILED: SSH"; failed=1; }
 

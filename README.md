@@ -20,12 +20,12 @@ files are still called `linux-pin-tpm`, the first name of this project.
 | ![Never written down. The PIN is stretched with Argon2id and used only once. No file contains it.](docs/en/card-stored.svg) | ![A switch for each place. Turn it on for the lock screen, sudo, administrator windows or websites, and off again.](docs/en/card-switch.svg) |
 | ![English and Turkish. Windows, messages and setup follow the language of your system.](docs/en/card-language.svg) | ![Open to inspect. Written in Rust. The tests log in for real, against a simulated chip, after every change.](docs/en/card-open.svg) |
 
-All 51 pictures: [gallery](docs/gallery.md)
+All 52 pictures: [gallery](docs/gallery.md)
 
 > [!WARNING]
 > **Experimental. Keep your password login.** So far it has run on a real
 > TPM chip in [one computer of ours, and one user reports a second](#tried-on-a-real-chip). Its PIN box for the KDE lock
-> screen has only been tried with Plasma 6.8.4. No independent expert has reviewed
+> screen has only been tried with Plasma 6.8.4, and GNOME's lock screen only in virtual machines. No independent expert has reviewed
 > the code, which was written with the help of Claude, an AI.
 >
 > **Use it at your own risk.** It comes without any warranty, and the authors are
@@ -48,6 +48,14 @@ All 51 pictures: [gallery](docs/gallery.md)
 | ![Typing the PIN](docs/en/lock-typing.webp) | ![A wrong PIN](docs/en/lock-wrong.webp) | ![Blocked: the password is asked for](docs/en/lock-blocked.webp) |
 
 <sub>Plasma's own lock screen drawn in memory with a pretend user.</sub>
+
+**GNOME (new):** `./setup.sh enable gnome` lets GNOME's own lock screen ask for the PIN. The
+password also works there. The PIN only opens a session that is already yours and on that
+screen; logging in after a start or as another user still takes the password.
+
+![GNOME's lock screen asks for the PIN or the password](docs/en/gnome-lock.webp)
+
+<sub>GNOME 50 in Ubuntu 26.04, in a virtual machine with a simulated TPM. Nobody has reported it from a real computer yet.</sub>
 
 ## How it works
 
@@ -91,6 +99,7 @@ You need a TPM 2.0, systemd and Rust 1.85. Download the repository, then run in 
     ./setup.sh packages      # prints the command that installs what your distribution needs
     ./setup.sh install       # builds, installs, helps you set a PIN, turns it on for the KDE lock screen
     ./setup.sh enable sudo   # for sudo too, if you like
+    ./setup.sh enable gnome  # GNOME instead of KDE: its lock screen
     ./setup.sh enable admin  # and for the desktop's administrator windows (polkit)
     ./setup.sh status
     ./setup.sh report        # what to paste into a bug report
@@ -154,11 +163,12 @@ package installs and leaves again without changing a login file. The others in t
 [Five of them](https://github.com/Rbg4445/linux-pin-tpm/actions/workflows/vm.yml) are also started as whole virtual machines, with SELinux on where the
 system turns it on (Fedora, openSUSE). There the package is installed, `sudo` and administrator
 prompts are answered with the PIN, a wrong PIN and the password, the daemon is stopped, the
-machine is restarted and the package removed. Neither covers a real desktop, its lock
-screen or a real chip.
+machine is restarted and the package removed. Fedora, Ubuntu and Debian do it once more with
+GNOME: a program types the PIN, a wrong PIN and the password on its lock screen and its login
+screen. None of this covers a real chip, or KDE's lock screen.
 
-- **The lock screen** has a PIN box only on KDE Plasma. On GNOME and others, `sudo`,
-  administrator windows and passkeys can use the PIN.
+- **The lock screen** takes the PIN on KDE Plasma and GNOME. On other desktops, `sudo`,
+  administrator windows and passkeys can use it.
 - **openSUSE** may let `sudo` ask for root's password instead of yours, and then it never
   asks for your PIN. Its package `sudo-policy-wheel-auth-self` changes that for members of
   the group `wheel`; the virtual machines have it installed.
@@ -226,7 +236,7 @@ By hand:
 - `root` can change or remove any PIN and lift any block.
 - A password of 6 to 12 digits is taken for a PIN; leave the PIN empty first.
 - `swtpm` allows only 3 attempts by default, so the daemon stops after 2.
-- KDE Plasma is the only desktop with a PIN box. It adds to Plasma's lock screen
+- Only KDE Plasma has a PIN box of its own; GNOME asks in its password field. The box adds to Plasma's lock screen
   without copying or changing KDE's files; if the box breaks, Plasma's normal
   lock screen stays.
 
@@ -258,8 +268,8 @@ CachyOS, Plasma 6.8.4:
 
 **Reported by a user:** [glzd](https://github.com/Rbg4445/linux-pin-tpm/issues/4) ran it on an ASUS ProArt P16 (RTX Spark N1X) with
 Ubuntu 26.04 next to Windows 11, and writes that it worked perfectly, also alongside
-Windows Hello. That was a version from before 0.7.0, later with changes of their own. We
-have not checked it ourselves, and the TPM chip is not known yet.
+Windows Hello. That was a version from before 0.7.0, later with changes of their own. Its
+TPM is a Nuvoton NPCT75x with firmware 7.2.4.1. We have not checked it ourselves.
 
 Two computers do not show that it works on other chips.
 

@@ -20,12 +20,12 @@ doğrular, şifren yedekte kalır. Komutların ve dosyaların adı, projenin ilk
 | ![Hiçbir yere yazılmaz. PIN Argon2id ile güçlendirilir, yalnızca bir kez kullanılır. Hiçbir dosyada bulunmaz.](docs/tr/card-stored.svg) | ![Her yer için bir düğme. Kilit ekranı, sudo, yönetici pencereleri ve siteler için ayrı ayrı aç, istersen kapat.](docs/tr/card-switch.svg) |
 | ![Türkçe ve İngilizce. Pencereler, mesajlar ve kurulum sisteminin diline göre değişir.](docs/tr/card-language.svg) | ![İncelemeye açık. Rust ile yazıldı. Testler her değişiklikten sonra sanal bir çiple gerçekten giriş yapar.](docs/tr/card-open.svg) |
 
-51 görselin hepsi: [galeri](docs/galeri.md)
+52 görselin hepsi: [galeri](docs/galeri.md)
 
 > [!WARNING]
 > **Deneysel bir projedir. Şifreyle girişi kapatmayın.** Gerçek TPM çipinde
 > şimdilik [bizim tek bir bilgisayarımızda denendi, bir kullanıcı da ikincisini bildirdi](#gerçek-çipte-deneme). KDE kilit ekranındaki PIN
-> kutusu yalnızca Plasma 6.8.4 ile denendi. Kod
+> kutusu yalnızca Plasma 6.8.4 ile, GNOME kilit ekranı yalnızca sanal makinelerde denendi. Kod
 > Claude (yapay zekâ) yardımıyla yazıldı, bağımsız bir uzman henüz incelemedi.
 >
 > **Kullanmak kendi sorumluluğunuzdadır.** Hiçbir garanti verilmez. Veri kaybı,
@@ -44,6 +44,14 @@ doğrular, şifren yedekte kalır. Komutların ve dosyaların adı, projenin ilk
 | ![PIN yazılırken](docs/tr/lock-typing.webp) | ![Yanlış PIN](docs/tr/lock-wrong.webp) | ![Engellendi, şifre isteniyor](docs/tr/lock-blocked.webp) |
 
 <sub>Plasma'nın kendi kilit ekranı, sahte bir kullanıcıyla bellekte çizilmiştir.</sub>
+
+**GNOME (yeni):** `./setup.sh enable gnome` ile GNOME'un kendi kilit ekranı PIN sorar. Şifre de
+orada çalışır. PIN yalnızca size ait, o ekranda zaten açık olan oturumun kilidini açar;
+bilgisayar açılırken veya kullanıcı değiştirirken yine şifre gerekir.
+
+![GNOME'un kilit ekranı PIN veya şifre soruyor](docs/en/gnome-lock.webp)
+
+<sub>Ubuntu 26.04'te GNOME 50, sanal TPM'li bir sanal makinede. Gerçek bir bilgisayarda deneyen henüz olmadı.</sub>
 
 ## Nasıl çalışır?
 
@@ -85,6 +93,7 @@ Gerekenler: TPM 2.0, systemd ve Rust 1.85. Depoyu indirip içinde:
     ./setup.sh packages      # dağıtımınızda gerekenleri kuran komutu yazar
     ./setup.sh install       # derler, kurar, PIN belirletir, KDE kilit ekranında açar
     ./setup.sh enable sudo   # isterseniz sudo'da da
+    ./setup.sh enable gnome  # KDE yerine GNOME kullananlar için: kilit ekranı
     ./setup.sh enable admin  # masaüstünün yönetici izni pencerelerinde de (polkit)
     ./setup.sh status
     ./setup.sh report        # hata bildirirken yapıştırılacak bilgiler
@@ -150,10 +159,11 @@ kullanır ama denenmedi.
 
 [Beşi](https://github.com/Rbg4445/linux-pin-tpm/actions/workflows/vm.yml) ayrıca bütün bir sanal makine olarak açılır; SELinux'u açık getirenlerde (Fedora,
 openSUSE) SELinux açıktır. Orada paket kurulur; `sudo` ve yönetici izni PIN, yanlış PIN ve
-şifreyle denenir; servis durdurulur, makine yeniden başlatılır ve paket kaldırılır. İkisi de
-gerçek masaüstünü, kilit ekranını ve gerçek çipi **kapsamaz**.
+şifreyle denenir; servis durdurulur, makine yeniden başlatılır ve paket kaldırılır. Fedora,
+Ubuntu ve Debian ayrıca GNOME ile denenir: bir program, kilit ve giriş ekranına PIN, yanlış PIN
+ve şifre yazar. Bunların hiçbiri gerçek çipi ve KDE'nin kilit ekranını **kapsamaz**.
 
-- **Kilit ekranında** PIN kutusu yalnızca KDE Plasma'da var. GNOME ve diğerlerinde `sudo`,
+- **Kilit ekranı** KDE Plasma ve GNOME'da PIN kabul eder. Diğer masaüstlerinde `sudo`,
   yönetici pencereleri ve passkey'ler PIN kullanabilir.
 - **openSUSE'de** `sudo` sizin değil root'un şifresini isteyebilir; o zaman PIN'inizi hiç
   sormaz. `sudo-policy-wheel-auth-self` paketi bunu `wheel` grubu için değiştirir; sanal
@@ -261,7 +271,7 @@ normal kilit ekranı kalır. Deneme: `kde/test/run.sh`
 **Bir kullanıcının bildirdiği:** [glzd](https://github.com/Rbg4445/linux-pin-tpm/issues/4), Windows 11'in yanında Ubuntu 26.04 kurulu bir
 ASUS ProArt P16'da (RTX Spark N1X) denedi. Kusursuz çalıştığını, Windows Hello ile de
 sorun çıkmadığını yazıyor. Denediği, 0.7.0'dan önceki bir sürümdü; sonra kendi
-değişikliklerini ekledi. Bunu biz doğrulamadık, TPM çipinin modeli de henüz belli değil.
+değişikliklerini ekledi. TPM'i Nuvoton NPCT75x, yazılımı 7.2.4.1. Bunu biz doğrulamadık.
 
 İki bilgisayar, başka çiplerde de çalışacağını göstermez.
 

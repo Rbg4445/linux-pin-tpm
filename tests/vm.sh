@@ -110,6 +110,8 @@ part() {
     root 'grep -q "^exit 0$" /var/tmp/result' || { echo "FAILED: $1"; failed=1; root "journalctl -b --no-pager -o short-monotonic | grep -iE 'pin-tpm|polkit|apparmor|avc' | tail -40; pkexec --version; systemctl cat polkit-agent-helper@.service polkit-agent-helper.socket" || true; }
 }
 failed=0
+# As if the rule for the chip had come with the packages a moment ago.
+root "chgrp root /dev/tpmrm0"
 part setup
 [ $failed = 0 ] || exit 1
 if [ "${2:-}" = gnome ]; then

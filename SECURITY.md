@@ -25,6 +25,8 @@ in this repository's Security tab.
 4. The caller's identity comes from the kernel, not from the request. polkit's
    helper runs as root and names the user whose password it wants, not the one who
    asks; there the PAM module looks up who is at the other end of the connection.
+   GDM also runs as root and names nobody. There the PIN is only offered while an open
+   session of that user is the one shown on the screen GDM asks for.
 5. A wrong attempt is counted before the TPM is asked. 5 wrong ones block the user
    for 5 minutes; each further block lasts twice as long (24 hours at most). Setting
    the computer's clock forward does not end a block, unless it is also restarted.
@@ -91,6 +93,9 @@ in this repository's Security tab.
   added a second factor such as `pam_u2f` or a rule such as `pam_wheel`, the PIN skips
   it. `setup.sh enable` names the modules it finds there, but does not look into files
   that are included.
+- **GNOME with SELinux.** `setup.sh enable gnome` adds a rule, without which GDM cannot
+  reach the daemon. It lets GDM connect to every system service that has no SELinux rules
+  of its own, not only to this one. `disable gnome` removes the rule.
 - **Locked accounts.** `passwd -l` also stops the PIN in `sudo`. The lock screen
   runs as the user and cannot see it; it only returns to a session that is already
   open. `pam_faillock` does not stop the PIN. When you close an account, also run

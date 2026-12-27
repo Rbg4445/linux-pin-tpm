@@ -408,6 +408,9 @@ do_install() {
     [ $PACKAGED = yes ] || check_build
     [ -c "$TPM" ] || die "no TPM 2.0 at $TPM; it may be turned off in the firmware (fTPM, PTT)" \
         "$TPM yok, yani TPM 2.0 bulunamadı; BIOS'ta kapalı olabilir (fTPM, PTT)"
+    # The rule that gives the chip to the group may have come only a moment ago, with the
+    # packages. Then udev has not applied it yet.
+    [ "$(stat -c %G "$TPM")" = tss ] || ! udevadm trigger --action=change --settle "$TPM" 2>/dev/null || sleep 1
     [ "$(stat -c %G "$TPM")" = tss ] || die "$TPM does not belong to the group tss$(hint), then restart" \
         "$TPM, tss grubuna ait değil$(hint), sonra yeniden başlat"
 

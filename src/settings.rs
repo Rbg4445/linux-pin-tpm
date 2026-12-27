@@ -4,7 +4,7 @@
 
 use crate::{Op, Pin, Reply, Request, Status, client};
 use std::{
-    fs,
+    env, fs,
     io::{self, BufRead, BufReader, Write},
     os::{
         fd::OwnedFd,
@@ -25,7 +25,7 @@ enum Wish {
 }
 
 /// Where the PIN can be used, as `setup.sh enable` calls it.
-const PLACES: [&str; 4] = ["kde", "sudo", "admin", "passkey"];
+const PLACES: [&str; 5] = ["kde", "gnome", "sudo", "admin", "passkey"];
 
 pub struct Settings<'a> {
     /// This program.
@@ -193,10 +193,16 @@ impl Settings<'_> {
             PLACES.into_iter().filter(|p| in_use(p)).map(|p| format!("\"{p}\"")).collect();
         let uses = uses.join(",");
         let switches = belongs_to_root(self.setup);
+        let gnome = is_gnome(&env::var("XDG_CURRENT_DESKTOP").unwrap_or_default());
         format!(
-            "{{\"state\":{{\"pin\":\"{pin}\",\"left\":{left},\"uid\":{uid},\"uses\":[{uses}],\"switches\":{switches},\"guide\":{guide}}}}}\n"
+            "{{\"state\":{{\"pin\":\"{pin}\",\"left\":{left},\"uid\":{uid},\"uses\":[{uses}],\"switches\":{switches},\"gnome\":{gnome},\"guide\":{guide}}}}}\n"
         )
     }
+}
+
+/// Which lock screen to speak of. Ubuntu says "ubuntu:GNOME".
+fn is_gnome(desktop: &str) -> bool {
+    desktop.split(':').any(|name| name == "GNOME")
 }
 
 /// So that nobody else can change what will run as root.
@@ -208,6 +214,7 @@ fn in_use(place: &str) -> bool {
     let file = match place {
         "passkey" => return Path::new("/run/linux-pin-tpm-uhid/socket").exists(),
         "admin" => "polkit-1",
+        "gnome" => "gdm-password",
         other => other,
     };
     fs::read_to_string(Path::new("/etc/pam.d").join(file)).is_ok_and(|text| offers_pin(&text))
@@ -226,6 +233,7 @@ mod tests {
         assert!(matches!(parse("change 493817 580264\n"), Some(Wish::Change(..))));
         assert!(matches!(parse("first 493817\n"), Some(Wish::First(_))));
         assert!(matches!(parse("on kde\n"), Some(Wish::Use("kde", true))));
+        assert!(matches!(parse("off gnome\n"), Some(Wish::Use("gnome", false))));
         assert!(matches!(parse("off passkey\n"), Some(Wish::Use("passkey", false))));
         for line in [
             "on\n",
@@ -243,6 +251,12 @@ mod tests {
         ] {
             assert!(parse(line).is_none(), "{line:?}");
         }
+    }
+
+    #[test]
+    fn knows_the_desktop() {
+        assert!(is_gnome("GNOME") && is_gnome("ubuntu:GNOME"));
+        assert!(!is_gnome("KDE") && !is_gnome(""));
     }
 
     #[test]

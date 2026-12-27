@@ -10,7 +10,7 @@ Window {
     id: win
 
     property string page: "" // welcome, home, change, first, waiting, forgot
-    property var state: ({ pin: "unknown", left: 0, uses: [], switches: false, uid: 0, guide: false })
+    property var state: ({ pin: "unknown", left: 0, uses: [], switches: false, gnome: false, uid: 0, guide: false })
     property string busy // the place that is being turned on or off
     property string note
     property bool good: false
@@ -27,7 +27,7 @@ Window {
     Look { id: theme }
 
     readonly property var places: [
-        ["kde", theme.say("Lock screen", "Kilit ekranı")],
+        [state.gnome ? "gnome" : "kde", theme.say("Lock screen", "Kilit ekranı")],
         ["sudo", theme.say("sudo in the terminal", "Terminalde sudo")],
         ["admin", theme.say("Administrator windows", "Yönetici izni pencereleri")],
         ["passkey", theme.say("Passkeys in browsers", "Tarayıcıda passkey")]

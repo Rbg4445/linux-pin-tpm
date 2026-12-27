@@ -22,6 +22,8 @@
 4. Çağıranın kimliği çekirdekten alınır, istekten değil. polkit'in yardımcısı root
    olarak çalışır ve isteyeni değil, şifresi istenen kullanıcıyı bildirir; orada PAM
    modülü bağlantının öbür ucunda kimin olduğuna kendisi bakar.
+   GDM de root olarak çalışır ve kimin istediğini bildirmez. Orada PIN yalnızca, GDM'in
+   sorduğu ekranda o kullanıcının açık oturumu görünürken sorulur.
 5. Yanlış deneme, TPM'e sorulmadan önce sayılır. 5 yanlıştan sonra kullanıcı 5
    dakika engellenir; her yeni engel iki kat uzar (en çok 24 saat).
    Bilgisayarın saatini ileri almak, yeniden başlatılmadıkça engeli bitirmez.
@@ -86,6 +88,9 @@
 - **Aynı PAM dosyasındaki başka koşullar.** Doğru PIN tek başına yeter. `pam_u2f` gibi
   ikinci bir adım veya `pam_wheel` gibi bir kural eklediyseniz PIN onu atlar.
   `setup.sh enable` orada bulduğu modülleri yazar, ama başka dosyadan eklenenlere bakmaz.
+- **SELinux'lu GNOME.** `setup.sh enable gnome`, GDM'in servise ulaşması için gereken bir
+  kural ekler. Bu kural GDM'e yalnızca bu servise değil, kendine ait SELinux kuralı olmayan
+  bütün sistem servislerine bağlanma izni verir. `disable gnome` kuralı siler.
 - **Kilitlenen hesap.** `passwd -l`, `sudo`'da PIN'i de durdurur. Kilit ekranı
   kullanıcı olarak çalıştığı için bunu göremez; zaten açık olan oturuma dönülür.
   `pam_faillock` PIN'i durdurmaz. Hesabı kapatırken ayrıca

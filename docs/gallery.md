@@ -2,7 +2,7 @@
 
 [Back to the project](../README.md)
 
-51 pictures. The windows and the lock screen are the real ones, drawn in memory with a pretend user.
+52 pictures. The windows and Plasma's lock screen are the real ones, drawn in memory with a pretend user; GNOME's is from a virtual machine.
 
 ## Lock screen
 
@@ -13,6 +13,8 @@
 | A wrong PIN | Blocked: the password is asked for |
 |---|---|
 | ![A wrong PIN](en/lock-wrong.webp) | ![Blocked: the password is asked for](en/lock-blocked.webp) |
+
+![GNOME's lock screen asks for the PIN or the password](en/gnome-lock.webp)
 
 ## Settings and guide
 

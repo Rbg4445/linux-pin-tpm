@@ -2,7 +2,7 @@
 
 [Projeye dön](../README.tr.md)
 
-51 görsel. Pencereler ve kilit ekranı gerçektir; sahte bir kullanıcıyla bellekte çizilmiştir.
+52 görsel. Pencereler ve Plasma'nın kilit ekranı gerçektir, sahte bir kullanıcıyla bellekte çizilmiştir; GNOME'unki sanal makinedendir.
 
 ## Kilit ekranı
 
@@ -13,6 +13,8 @@
 | Yanlış PIN | Engellendi, şifre isteniyor |
 |---|---|
 | ![Yanlış PIN](tr/lock-wrong.webp) | ![Engellendi, şifre isteniyor](tr/lock-blocked.webp) |
+
+![GNOME'un kilit ekranı PIN veya şifre soruyor](en/gnome-lock.webp)
 
 ## Ayarlar ve rehber
 

@@ -80,8 +80,9 @@ doğrular, şifren yedekte kalır. Komutların ve dosyaların adı, projenin ilk
 
 ![KDE kilit ekranı: açık / değişmez; sudo: istersen açarsın / değişmez; Yönetici izni pencereleri: istersen açarsın / değişmez; Passkey, SSH, Git: istersen açarsın / açık; Şifren: çalışmaya devam eder / çalışmaya devam eder](docs/tr/install-modes.svg)
 
-Gerekenler: TPM 2.0, Rust 1.85, Arch/CachyOS'ta `tpm2-tss`. Depoyu indirip içinde:
+Gerekenler: TPM 2.0, systemd ve Rust 1.85. Depoyu indirip içinde:
 
+    ./setup.sh packages      # dağıtımınızda gerekenleri kuran komutu yazar
     ./setup.sh install       # derler, kurar, PIN belirletir, KDE kilit ekranında açar
     ./setup.sh enable sudo   # isterseniz sudo'da da
     ./setup.sh enable admin  # masaüstünün yönetici izni pencerelerinde de (polkit)
@@ -129,6 +130,30 @@ gelir ama kapalıdır); bilgisayara
 giriş, `sudo` ve kilit ekranı olduğu gibi kalır. Bunun için Qt 6 ve bir C++
 derleyicisi de gerekir. Güncellemek için aynı komutu yeniden çalıştırın.
 
+### Dağıtımlar
+
+Hepsi için tek kod var, ayrı çatallar yok; böylece her güvenlik düzeltmesi herkese ulaşır.
+
+| | Paket | Otomatik denendiği yerler |
+|---|---|---|
+| Arch, CachyOS, EndeavourOS, Manjaro | [dist/arch](dist/arch) | Arch, CachyOS |
+| Debian, Ubuntu, Mint, KDE neon | [dist/deb](dist/deb) | Debian 13, Ubuntu 26.04 |
+| Fedora, Nobara | [dist/rpm](dist/rpm) | Fedora |
+| openSUSE | [dist/rpm](dist/rpm) | Tumbleweed, Leap 16.0 |
+
+[Otomatik deneme](https://github.com/Rbg4445/linux-pin-tpm/actions/workflows/distributions.yml) şu demek: bir
+kapsayıcıda derlenir, testlerden geçer, sanal TPM ve libpam ile giriş yapar; paket de hiçbir
+giriş dosyasını değiştirmeden kurulup kaldırılır. Gerçek masaüstünü, gerçek çipi ve Fedora
+ile openSUSE'nin açık getirdiği SELinux'u **kapsamaz**. Tablodaki diğerleri aynı paketleri
+kullanır ama denenmedi.
+
+- **Kilit ekranında** PIN kutusu yalnızca KDE Plasma'da var. GNOME ve diğerlerinde `sudo`,
+  yönetici pencereleri ve passkey'ler PIN kullanabilir.
+- **Eski sistemlerdeki** (Ubuntu 24.04, Mint 22 gibi) Rust yetersizdir;
+  [rustup.rs](https://rustup.rs) üzerinden kurun.
+- **Desteklenmeyenler:** systemd kullanmayanlar (Void, Alpine, Artix), `/usr` klasörü salt
+  okunur olanlar (Fedora Atomic, Bazzite, SteamOS) ve `/usr/lib` düzeni olmayan NixOS.
+
 **Arch paketi** `pinguin`. AUR şu an yeni hesap almadığı için orada değil. Bunun
 yerine [dist/arch](dist/arch) klasöründen derleyin; daha önce `setup.sh` ile
 kurduysanız önce `./setup.sh uninstall` çalıştırın:
@@ -147,7 +172,16 @@ neye ihtiyacı olduğunu yazar. Daha önce `./setup.sh install` ile kurduysanız
     linux-pin-tpm-setup install
 
 Kilit ekranındaki PIN kutusu yalnızca Plasma 6.8.4'te denendi, Debian 13'ün Plasma'sı
-daha eski. GNOME'un kilit ekranı desteklenmiyor, `sudo` destekleniyor.
+daha eski.
+
+**Fedora ve openSUSE paketi** `pinguin`. `./setup.sh packages` komutunun yazdıklarını ve
+`rpm-build` paketini kurun. Daha önce `./setup.sh install` ile kurduysanız önce
+`./setup.sh uninstall` çalıştırın. Sonra:
+
+    dist/rpm/build.sh
+    sudo dnf install ./pinguin-*.rpm                              # Fedora
+    sudo zypper install --allow-unsigned-rpm ./pinguin-*.rpm      # openSUSE
+    linux-pin-tpm-setup install
 
 ## Deneme
 

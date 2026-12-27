@@ -51,6 +51,8 @@ Report holes as described there, not in a public issue.
 - Changes to `setup.sh`: `tests/setup.sh`, which works on copies of PAM files.
 - Changes to the PAM module: `sudo tests/pam.py`, which logs in a made-up user through
   libpam, in namespaces of its own.
+- Changes to the packages: `tests/distribution.sh`, only in a container. A push to a
+  branch `try/...` runs it on seven distributions.
 - Changes to the PIN box: `kde/test/run.sh` (needs Plasma 6 and `qmltestrunner`).
 - A fix for a bug comes with a test that fails without it.
 - If you used an AI, say so, and send only what you understand and have tested.

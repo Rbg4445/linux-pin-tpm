@@ -86,9 +86,9 @@ All 50 pictures: [gallery](docs/gallery.md)
 
 ![KDE lock screen: on / unchanged; sudo: if you turn it on / unchanged; Administrator windows: if you turn it on / unchanged; Passkeys, SSH, Git: if you turn it on / on; Your password: keeps working / keeps working](docs/en/install-modes.svg)
 
-You need a TPM 2.0, Rust 1.85 and, on Arch or CachyOS, `tpm2-tss`. Download the
-repository, then run in it:
+You need a TPM 2.0, systemd and Rust 1.85. Download the repository, then run in it:
 
+    ./setup.sh packages      # prints the command that installs what your distribution needs
     ./setup.sh install       # builds, installs, helps you set a PIN, turns it on for the KDE lock screen
     ./setup.sh enable sudo   # for sudo too, if you like
     ./setup.sh enable admin  # and for the desktop's administrator windows (polkit)
@@ -134,6 +134,30 @@ and nothing else. The PAM module is not even installed (the packages below bring
 computer, `sudo` and the lock screen stay exactly as they are. This also needs Qt 6
 and a C++ compiler. To update later, run the same command.
 
+### Distributions
+
+One code base for all of them, no forks, so that every security fix reaches everyone.
+
+| | Package | Tried automatically on |
+|---|---|---|
+| Arch, CachyOS, EndeavourOS, Manjaro | [dist/arch](dist/arch) | Arch, CachyOS |
+| Debian, Ubuntu, Mint, KDE neon | [dist/deb](dist/deb) | Debian 13, Ubuntu 26.04 |
+| Fedora, Nobara | [dist/rpm](dist/rpm) | Fedora |
+| openSUSE | [dist/rpm](dist/rpm) | Tumbleweed, Leap 16.0 |
+
+[Tried automatically](https://github.com/Rbg4445/linux-pin-tpm/actions/workflows/distributions.yml) means: in a
+container it builds, passes the tests, logs in through libpam with a simulated TPM, and the
+package installs and leaves again without changing a login file. It does **not** cover a
+real desktop, a real chip or SELinux, which Fedora and openSUSE turn on. The others in
+the table use the same packages but have not been tried.
+
+- **The lock screen** has a PIN box only on KDE Plasma. On GNOME and others, `sudo`,
+  administrator windows and passkeys can use the PIN.
+- **Older systems** such as Ubuntu 24.04 and Mint 22 have a Rust that is too old; get it
+  from [rustup.rs](https://rustup.rs).
+- **Not supported:** systems without systemd (Void, Alpine, Artix), and those with a
+  read-only `/usr` (Fedora Atomic, Bazzite, SteamOS) or without `/usr/lib` (NixOS).
+
 **Arch package** `pinguin`. Not in the AUR, which takes no new accounts at the
 moment. Build it from [dist/arch](dist/arch) instead, after `./setup.sh uninstall`
 if you used that before:
@@ -152,7 +176,16 @@ and names what it needs for that. If you used `./setup.sh install` before, run
     linux-pin-tpm-setup install
 
 The PIN box for the lock screen has only been tried with Plasma 6.8.4, and Debian 13
-has an older Plasma. GNOME's lock screen is not supported; `sudo` is.
+has an older Plasma.
+
+**Package for Fedora and openSUSE** `pinguin`. Install what `./setup.sh packages` prints,
+and `rpm-build`. If you used `./setup.sh install` before, run `./setup.sh uninstall`
+first. Then:
+
+    dist/rpm/build.sh
+    sudo dnf install ./pinguin-*.rpm                              # Fedora
+    sudo zypper install --allow-unsigned-rpm ./pinguin-*.rpm      # openSUSE
+    linux-pin-tpm-setup install
 
 ## Trying it without a TPM
 

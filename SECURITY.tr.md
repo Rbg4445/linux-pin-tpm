@@ -19,7 +19,9 @@
 2. Kayıtlı bir PIN varken hiçbir PIN, yenisi de olsa, kayıtlı TPM'den başkasına
    gönderilmez. TPM değiştiyse `root` önce PIN'i silmelidir (`remove`).
 3. TPM'e PIN'in kendisi değil, Argon2id ile güçlendirilmiş hali gider.
-4. Çağıranın kimliği çekirdekten alınır, istekten değil.
+4. Çağıranın kimliği çekirdekten alınır, istekten değil. polkit'in yardımcısı root
+   olarak çalışır ve isteyeni değil, şifresi istenen kullanıcıyı bildirir; orada PAM
+   modülü bağlantının öbür ucunda kimin olduğuna kendisi bakar.
 5. Yanlış deneme, TPM'e sorulmadan önce sayılır. 5 yanlıştan sonra kullanıcı 5
    dakika engellenir; her yeni engel iki kat uzar (en çok 24 saat).
 6. Engeli süre, doğru PIN veya `root` kaldırır. Şifreyle giriş kaldırmaz.
@@ -45,7 +47,8 @@
 - **`sudo` ve siteler için tek PIN.** Böyle bir program passkey penceresinin nasıl
   başlatıldığını da değiştirip bir site için yazdığınız PIN'i okuyabilir. PIN'i
   `sudo`'da da kullanıyorsanız `root` olabilir. Bunu istemiyorsanız PIN'i yalnızca
-  birinde kullanın: `./setup.sh disable sudo`.
+  birinde kullanın: `./setup.sh disable sudo`. Bunların hepsi yönetici izni
+  pencereleri (`admin`) için de geçerlidir.
 - **Bilgisayara girildiyse şifre değiştirmek yetmez.** PIN geçerli kalır. Her hesap
   için `sudo linux-pin-tpm remove --uid NUMARA` da çalıştırın. Bu, passkey'leri
   kullanılmaz yapar; önce onları sitelerden kaldırın. Servis, PIN'i kimin koyduğunu

@@ -60,6 +60,7 @@ Gerekenler: TPM 2.0, Rust 1.85, Arch/CachyOS'ta `tpm2-tss`. Depoyu indirip için
 
     ./setup.sh install       # derler, kurar, PIN sorar, KDE kilit ekranında açar
     ./setup.sh enable sudo   # isterseniz sudo'da da
+    ./setup.sh enable admin  # masaüstünün yönetici izni pencerelerinde de (polkit)
     ./setup.sh status
     ./setup.sh uninstall     # her şeyi geri alır, PIN'leri siler
 
@@ -123,7 +124,7 @@ normal kilit ekranı kalır. Deneme: `kde/test/run.sh`
 | `sudo`: PIN ile, boş PIN'den sonra şifreyle, servis kapalıyken şifreyle | ✅ |
 | webauthn.io'da passkey oluşturma | ✅ |
 | Plasma kilit ekranını, Plasma'nın kendi şifre alanına yazılan PIN ile açma | ✅ |
-| Kilit ekranındaki PIN kutusu, 5 yanlıştan sonraki engel, yeniden başlatma, kaldırma | Bu çipte henüz denenmedi |
+| Yönetici izni pencereleri, kilit ekranındaki PIN kutusu, 5 yanlıştan sonraki engel, yeniden başlatma, kaldırma | Bu çipte henüz denenmedi |
 
 Tek bir bilgisayar, başka çiplerde de çalışacağını göstermez.
 

@@ -5,6 +5,7 @@
 //! daemon said the PIN is right.
 
 mod ffi;
+mod peer;
 mod session;
 
 use ffi::{Pam, PamHandle};
@@ -137,8 +138,15 @@ fn password_locked(name: &CStr) -> bool {
 fn may_use_pin(pam: &Pam, name: &CStr, uid: u32) -> bool {
     let caller = unsafe { libc::getuid() };
     // `su alice` or `sudo` by bob must not reach alice's PIN. Programs that run
-    // as root have to say who is asking; sudo does.
+    // as root have to say who is asking; sudo does. polkit names the user whose
+    // password it wants instead, whoever asked, so there we look for ourselves.
     let asking = pam.item(ffi::PAM_RUSER).filter(|r| !r.is_empty());
+    if caller == 0
+        && pam.item(ffi::PAM_SERVICE).is_some_and(|s| s.as_c_str() == c"polkit-1")
+        && !peer::of(libc::STDIN_FILENO).is_some_and(|p| p.uid == uid && !session::is_remote(p.pid))
+    {
+        return false;
+    }
     uid != 0
         && match asking {
             Some(asking) => asking.as_c_str() == name && (caller == 0 || caller == uid),

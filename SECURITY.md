@@ -22,7 +22,9 @@ in this repository's Security tab.
 2. While a PIN is enrolled, no PIN, not even a new one, is sent to any TPM but the
    enrolled one. If the TPM changed, `root` must remove the PIN first (`remove`).
 3. The TPM gets the PIN stretched with Argon2id, never the PIN itself.
-4. The caller's identity comes from the kernel, not from the request.
+4. The caller's identity comes from the kernel, not from the request. polkit's
+   helper runs as root and names the user whose password it wants, not the one who
+   asks; there the PAM module looks up who is at the other end of the connection.
 5. A wrong attempt is counted before the TPM is asked. 5 wrong ones block the user
    for 5 minutes; each further block lasts twice as long (24 hours at most).
 6. Time, the right PIN or `root` ends a block. Logging in with the password does not.
@@ -50,7 +52,8 @@ in this repository's Security tab.
 - **One PIN for `sudo` and websites.** Such malware can also change how the passkey
   window is started and read the PIN you type for a website. If you use the PIN for
   `sudo`, it can then become `root`. To avoid that, use the PIN for only one of the
-  two: `./setup.sh disable sudo`.
+  two: `./setup.sh disable sudo`. All of this is also true for the administrator
+  windows (`admin`).
 - **After a break-in, a new password is not enough.** The PIN stays valid. Also run
   `sudo linux-pin-tpm remove --uid NUMBER` for every account, which makes its
   passkeys useless, so remove them from the websites first. The daemon logs who sets

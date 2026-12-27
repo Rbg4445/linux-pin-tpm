@@ -10,7 +10,6 @@ license.workspace = true
 [lib]
 name = "pam_linux_pin_tpm"
 crate-type = ["cdylib"]
-test = false
 doctest = false
 
 [dependencies]

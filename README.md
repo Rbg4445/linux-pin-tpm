@@ -66,6 +66,7 @@ repository, then run in it:
 
     ./setup.sh install       # builds, installs, asks for a PIN, turns it on for the KDE lock screen
     ./setup.sh enable sudo   # for sudo too, if you like
+    ./setup.sh enable admin  # and for the desktop's administrator windows (polkit)
     ./setup.sh status
     ./setup.sh uninstall     # undoes everything
 
@@ -123,7 +124,7 @@ CachyOS, Plasma 6.8.4:
 | `sudo`: with the PIN, with the password after an empty PIN, with the password while the daemon is stopped | ✅ |
 | Creating a passkey on webauthn.io | ✅ |
 | Unlocking the Plasma lock screen with the PIN, typed into Plasma's own password field | ✅ |
-| The PIN box on the lock screen, the block after 5 wrong PINs, a reboot, uninstalling | Not yet tried on this chip |
+| Administrator windows, the PIN box on the lock screen, the block after 5 wrong PINs, a reboot, uninstalling | Not yet tried on this chip |
 
 One computer does not show that it works on other chips.
 

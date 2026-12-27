@@ -40,8 +40,9 @@ usage: linux-pin-tpm-setup <command>
 
   install             start the daemon, set your PIN, and use it to unlock the
                       KDE screen
-  enable  sudo|kde    use the PIN there
-  disable sudo|kde    use only the password there
+  enable  WHERE       use the PIN there: sudo, kde (the lock screen) or admin (the
+                      windows that ask before a program acts as administrator)
+  disable WHERE       use only the password there
   enable  passkey     offer passkeys behind the PIN to browsers (experimental)
   disable passkey     stop that; the passkeys stay in ~/.local/share/linux-pin-tpm
   off                 turn everything off but keep the PINs
@@ -55,8 +56,9 @@ usage: ./setup.sh <command>
 
   install             build and install, set your PIN, and use it to unlock the
                       KDE screen; run it again to update
-  enable  sudo|kde    use the PIN there
-  disable sudo|kde    use only the password there
+  enable  WHERE       use the PIN there: sudo, kde (the lock screen) or admin (the
+                      windows that ask before a program acts as administrator)
+  disable WHERE       use only the password there
   enable  passkey     offer passkeys behind the PIN to browsers (experimental)
   disable passkey     stop that; the passkeys stay in ~/.local/share/linux-pin-tpm
   uninstall           undo everything and delete all PINs
@@ -94,6 +96,8 @@ put() {
 pam_file() {
     case $1 in
         sudo | kde) echo "/etc/pam.d/$1" ;;
+        # The windows that ask before a program may act as administrator.
+        admin) echo /etc/pam.d/polkit-1 ;;
         *) usage ;;
     esac
 }
@@ -113,7 +117,7 @@ enable() {
     [ -L "$file" ] && die "$file is a link, which another tool manages; not touching it"
     source=$file
     if [ ! -e "$file" ]; then
-        source=/usr/lib/pam.d/$1
+        source=/usr/lib/pam.d/${file##*/}
         [ -e "$source" ] || die "there is no PAM file for $1"
     fi
     grep -qE '^[[:space:]]*(-?auth|@include)[[:space:]]' "$source" || die "$source looks unusual; not touching it"
@@ -259,11 +263,13 @@ do_install() {
         say "Plasma's lock screen was not found, so the PIN is not used anywhere yet"
     fi
     echo "Done. To use the PIN for sudo as well: $SELF enable sudo"
+    echo "For the windows that ask for an administrator: $SELF enable admin"
 }
 
 do_off() {
     disable_passkey
     disable sudo
+    disable admin
     disable kde
     # A "required" line someone added by hand would lock them out.
     local others
@@ -297,7 +303,7 @@ do_uninstall() {
 do_status() {
     local service
     systemctl is-active --quiet linux-pin-tpmd && say "daemon: running" || say "daemon: not running"
-    for service in kde sudo; do
+    for service in kde sudo admin; do
         enabled $service && say "$service: PIN or password" || say "$service: password only"
     done
     systemctl is-active --quiet linux-pin-tpm-uhid && say "passkeys: offered to browsers" || say "passkeys: off"

@@ -18,13 +18,8 @@ unsafe extern "C" {
 /// (`systemd-run --user`) or ask the daemon directly. A process without a session
 /// has to be accepted, since desktop programs run like that.
 pub fn is_local(uid: u32) -> bool {
-    let mut own = null_mut();
-    if unsafe { sd_pid_get_session(0, &mut own) } >= 0 && !own.is_null() {
-        let remote = unsafe { sd_session_is_remote(own) };
-        unsafe { libc::free(own.cast()) };
-        if remote != 0 {
-            return false;
-        }
+    if is_remote(0) {
+        return false;
     }
     let mut list: *mut *mut c_char = null_mut();
     let count = unsafe { sd_uid_get_sessions(uid, 1, &mut list) };
@@ -39,6 +34,17 @@ pub fn is_local(uid: u32) -> bool {
     }
     unsafe { libc::free(list.cast()) };
     local
+}
+
+/// True if this process (0: we) is part of a session that is not on this machine.
+pub fn is_remote(pid: pid_t) -> bool {
+    let mut session = null_mut();
+    if unsafe { sd_pid_get_session(pid, &mut session) } < 0 || session.is_null() {
+        return false;
+    }
+    let remote = unsafe { sd_session_is_remote(session) };
+    unsafe { libc::free(session.cast()) };
+    remote != 0
 }
 
 fn on_a_seat(session: &CStr) -> bool {

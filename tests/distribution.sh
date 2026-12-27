@@ -16,18 +16,30 @@ install=${install#sudo }
 tool=${install%% *}
 export DEBIAN_FRONTEND=noninteractive
 case $tool in
-    pacman) pacman -Syu --noconfirm; yes='--noconfirm' extra='swtpm tpm2-tools base-devel git' ;;
-    apt) apt-get -q update; yes='-y' extra='swtpm tpm2-tools dpkg-dev python3 git' ;;
-    dnf) yes='-y' extra='swtpm tpm2-tools rpm-build util-linux diffutils python3 git' ;;
-    zypper) zypper -n refresh; yes='-y' extra='swtpm tpm2.0-tools rpm-build util-linux diffutils python3 git gawk' ;;
+    pacman)
+        pacman -Syu --noconfirm
+        install=${install/ --needed / --needed --noconfirm } extra='swtpm tpm2-tools base-devel git' ;;
+    apt)
+        apt-get -q update
+        install=${install/ install / install -y } extra='swtpm tpm2-tools dpkg-dev python3 git' ;;
+    dnf) install=${install/ install / install -y } extra='swtpm tpm2-tools rpm-build util-linux diffutils python3 git' ;;
+    zypper)
+        zypper -n refresh
+        install="zypper -n ${install#zypper }" extra='swtpm tpm2.0-tools rpm-build util-linux diffutils python3 git gawk' ;;
 esac
-$install $yes
+$install
 # These are only for the tests.
-$install $yes $extra
+case $tool in
+    pacman) pacman -S --needed --noconfirm $extra ;;
+    apt) apt-get install -y $extra ;;
+    dnf) dnf install -y $extra ;;
+    zypper) zypper -n install $extra ;;
+esac
 end
 
 useradd -m tester
-work=$(mktemp -d)
+work=/work # not in /tmp: tests/pam.py has one of its own
+mkdir $work
 cp -a . "$work/source"
 chown -R tester "$work"
 cd "$work/source"

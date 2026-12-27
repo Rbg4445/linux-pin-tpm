@@ -33,7 +33,7 @@ case $tool in
     pacman) pacman -S --needed --noconfirm $extra ;;
     apt) apt-get install -y $extra ;;
     dnf) dnf install -y $extra ;;
-    zypper) zypper -n install $extra ;;
+    zypper) zypper -n install --force-resolution $extra ;; # the container has busybox-diffutils
 esac
 end
 
@@ -55,6 +55,7 @@ step "login files (tests/setup.sh)"; tests/setup.sh; end
 step "logins (tests/pam.py)"; tests/pam.py; end
 
 step "package"
+chown -R tester $work # the tests above ran as root
 as_tester mkdir "$work/package"
 cd "$work/package"
 case $tool in

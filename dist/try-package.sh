@@ -21,8 +21,10 @@ case $ID in
         # Only the window needs what is recommended; small images leave that out.
         apt-get install -y --no-install-recommends "${files[0]}"
         has_libraries linux-pin-tpm linux-pin-tpmd linux-pin-tpm-uhid linux-pin-tpm-passkey
-        # apt only looks at them for a package that is not there yet.
+        # apt only looks at them for a package that is not there yet, and Ubuntu's leaves
+        # them out without a word if they need a newer version of something installed.
         apt-get purge -y pinguin
+        apt-get upgrade -y
         add="apt-get install -y --install-recommends" remove="apt-get purge -y pinguin" ;;
     fedora) add="dnf install -y" remove="dnf remove -y pinguin" ;;
     opensuse*) zypper -n refresh; add="zypper -n install --allow-unsigned-rpm" remove="zypper -n remove pinguin" ;;

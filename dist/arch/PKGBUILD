@@ -2,7 +2,7 @@
 pkgname=pinguin
 pkgver=0.7.0
 pkgrel=1
-pkgdesc='Sign in with a PIN that the TPM 2.0 chip checks, for the KDE lock screen, sudo and passkeys (experimental)'
+pkgdesc='Sign in with a PIN that the TPM 2.0 chip checks, for the KDE and GNOME lock screens, sudo and passkeys (experimental)'
 arch=(x86_64)
 url='https://github.com/Rbg4445/linux-pin-tpm'
 license=('(MIT OR Apache-2.0) AND LGPL-3.0-or-later')

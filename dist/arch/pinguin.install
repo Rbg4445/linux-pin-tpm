@@ -3,6 +3,7 @@ post_install() {
 Nothing is turned on yet. To set a PIN, as your normal user:
 
     linux-pin-tpm-setup install       # PIN, and the KDE lock screen
+    linux-pin-tpm-setup enable gnome  # with GNOME instead of KDE
     linux-pin-tpm-setup enable sudo   # for sudo too, if you like
     linux-pin-tpm-setup enable admin  # and for administrator windows (polkit)
 

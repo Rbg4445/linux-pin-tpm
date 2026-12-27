@@ -20,7 +20,7 @@ Recommends: qt6-qtdeclarative
 %endif
 
 %description
-For the KDE lock screen, sudo, administrator windows and passkeys in browsers.
+For the lock screens of KDE and GNOME, sudo, administrator windows and passkeys.
 The password keeps working everywhere.
 
 Installing the package turns nothing on; run linux-pin-tpm-setup for that.
@@ -50,6 +50,7 @@ fi
 [ "$1" != 1 ] || cat <<'TEXT'
 PinGuin: nothing is turned on yet. As your normal user, run one of these:
     linux-pin-tpm-setup install           # PIN, and the KDE lock screen
+    linux-pin-tpm-setup enable gnome      # then, with GNOME instead of KDE
     linux-pin-tpm-setup install passkey   # only passkeys for websites
 TEXT
 

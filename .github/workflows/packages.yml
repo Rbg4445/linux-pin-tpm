@@ -1,0 +1,68 @@
+name: packages
+
+# Builds the packages for a release. A tag makes a draft with them, which nobody sees
+# until a person publishes it.
+on:
+  push:
+    tags: ["v*"]
+    branches: ["try/packages"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: ${{ matrix.image }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      matrix:
+        image:
+          - debian:13
+          - ubuntu:26.04
+          - fedora:latest
+          - opensuse/tumbleweed:latest
+          - opensuse/leap:16.0
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: |
+          mkdir out
+          docker run --rm -v "$PWD:/source:ro" -v "$PWD/out:/out" "$IMAGE" /source/dist/in-container.sh
+          echo "name=$(tr -c 'a-z0-9.\n' '-' <<<"$IMAGE")" >>"$GITHUB_OUTPUT"
+        id: package
+        env:
+          IMAGE: ${{ matrix.image }}
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ steps.package.outputs.name }}
+          path: out/*
+          if-no-files-found: error
+
+  draft:
+    if: github.ref_type == 'tag'
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write # the draft
+      id-token: write # signs where the files come from
+      attestations: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          path: files
+          merge-multiple: true
+      - run: cd files && sha256sum pinguin* >SHA256SUMS && cat SHA256SUMS
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: files/pinguin*
+      - run: gh release create "$TAG" --draft --verify-tag --title "PinGuin ${TAG#v}" --notes-file "docs/releases/$TAG.md" files/*
+        env:
+          TAG: ${{ github.ref_name }}
+          GH_TOKEN: ${{ github.token }}

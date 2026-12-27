@@ -40,7 +40,7 @@ Installed-Size: $(du -sk "$root/usr" | cut -f 1)
 Depends: $depends, bash, systemd, tpm-udev
 Recommends: $windows, qml6-module-qtquick, qml6-module-qtquick-window
 Description: sign in with a PIN that the TPM 2.0 chip checks (experimental)
- For the KDE lock screen, sudo, administrator windows and passkeys in browsers.
+ For the lock screens of KDE and GNOME, sudo, administrator windows and passkeys.
  The password keeps working everywhere.
  .
  Installing the package turns nothing on; run linux-pin-tpm-setup for that.

@@ -13,6 +13,7 @@ if [ -z "$2" ] && [ "${language%%[_.]*}" = tr ]; then
 PinGuin: henüz hiçbir şey açık değil. Normal kullanıcınla birini çalıştır:
 
     linux-pin-tpm-setup install           # PIN ve KDE kilit ekranı
+    linux-pin-tpm-setup enable gnome      # sonra, KDE yerine GNOME kullanıyorsan
     linux-pin-tpm-setup install passkey   # yalnızca siteler için passkey
 
 Bu proje deneyseldir. Şifren her yerde çalışmaya devam eder.
@@ -22,6 +23,7 @@ elif [ -z "$2" ]; then
 PinGuin: nothing is turned on yet. As your normal user, run one of these:
 
     linux-pin-tpm-setup install           # PIN, and the KDE lock screen
+    linux-pin-tpm-setup enable gnome      # then, with GNOME instead of KDE
     linux-pin-tpm-setup install passkey   # only passkeys for websites
 
 This is experimental. Your password keeps working everywhere.

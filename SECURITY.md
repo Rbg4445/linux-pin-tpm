@@ -48,7 +48,8 @@ in this repository's Security tab.
 - **Malware in your account.** It can show a fake PIN prompt and get around the
   local session check, just as it can with a password. The right PIN resets the
   counter, so it can try a few more PINs after each login; do not choose one that
-  can be guessed, such as a birthday.
+  can be guessed, such as a birthday. It can also hide the message about wrong PINs
+  that `linux-pin-tpm-watch` shows.
 - **One PIN for `sudo` and websites.** Such malware can also change how the passkey
   window is started and read the PIN you type for a website. If you use the PIN for
   `sudo`, it can then become `root`. To avoid that, use the PIN for only one of the

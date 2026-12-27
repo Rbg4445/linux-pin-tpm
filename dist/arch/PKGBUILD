@@ -46,7 +46,7 @@ package() {
     sed -i 's/^PACKAGED=no$/PACKAGED=yes/' "$pkgdir/usr/bin/linux-pin-tpm-setup"
 
     install -Dm644 dist/linux-pin-tpm{d,-uhid}.service -t "$units/system"
-    install -Dm644 dist/linux-pin-tpm-passkey.service -t "$units/user"
+    install -Dm644 dist/linux-pin-tpm-{passkey,watch}.service -t "$units/user"
     sed -i 's|/usr/local/bin/|/usr/bin/|; s|\(ExecStart=.*-passkey\)$|\1 --dialog /usr/bin/linux-pin-tpm-dialog|' \
         "$units"/*/*.service
 

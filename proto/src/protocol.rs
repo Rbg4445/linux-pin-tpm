@@ -32,6 +32,9 @@ pub enum Op {
     /// Sign with such a key. The request carries a 32-byte digest and the blob,
     /// the reply the signature (r and s).
     PasskeySign = 7,
+    /// Wrong PINs the user has not heard about, in place of the attempts left.
+    /// Each is reported once. Only for the caller.
+    WrongPins = 8,
 }
 
 impl Op {
@@ -105,6 +108,7 @@ impl Request {
             5 => Op::Remove,
             6 => Op::PasskeyCreate,
             7 => Op::PasskeySign,
+            8 => Op::WrongPins,
             _ => return None,
         };
         let mut pins = data[6..].chunks_exact(PIN_FIELD).map(decode_pin);

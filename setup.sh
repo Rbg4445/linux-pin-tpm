@@ -19,6 +19,7 @@ KWIN=/etc/systemd/user/plasma-kwin_wayland.service.d/linux-pin-tpm.conf
 MODULE=pam_linux_pin_tpm.so
 TPM=/dev/tpmrm0
 UHID_UNIT=/etc/systemd/system/linux-pin-tpm-uhid.service
+WATCH_UNIT=/etc/systemd/user/linux-pin-tpm-watch.service
 AGENT_UNIT=/etc/systemd/user/linux-pin-tpm-passkey.service
 MARK='# linux-pin-tpm: the next line offers the PIN; setup.sh removes both'
 # The dash: say nothing if the module is missing.
@@ -236,6 +237,7 @@ copy_daemon() {
     put 755 target/release/linux-pin-tpmd $BIN/linux-pin-tpmd
     put 755 target/release/libpam_linux_pin_tpm.so "$(module_dir)/$MODULE"
     put 644 dist/linux-pin-tpmd.service $UNIT
+    put 644 dist/linux-pin-tpm-watch.service $WATCH_UNIT
 }
 
 do_install() {
@@ -247,6 +249,7 @@ do_install() {
     [ $PACKAGED = yes ] || copy_daemon
     systemctl daemon-reload
     systemctl enable --quiet linux-pin-tpmd
+    systemctl --global enable --quiet linux-pin-tpm-watch
     systemctl restart linux-pin-tpmd
     for _ in $(seq 50); do
         [ -S /run/linux-pin-tpm/socket ] && break
@@ -287,6 +290,7 @@ do_off() {
     rm -f "$KWIN"
     rmdir "$(dirname "$KWIN")" 2>/dev/null || true
     [ ! -e $UNIT ] || systemctl disable --quiet --now linux-pin-tpmd || true
+    systemctl --global disable --quiet linux-pin-tpm-watch 2>/dev/null || true
 }
 
 do_uninstall() {
@@ -299,7 +303,7 @@ do_uninstall() {
     fi
     rm -rf "${SHELLS:?}/$BOX"
     if [ -e $UNIT ]; then
-        rm -f $UNIT
+        rm -f $UNIT $WATCH_UNIT
         systemctl daemon-reload
     fi
     rm -f "$(module_dir)/$MODULE" $BIN/linux-pin-tpm $BIN/linux-pin-tpmd

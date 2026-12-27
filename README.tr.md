@@ -44,6 +44,7 @@ ve sanal TPM ile. Hareketli görüntülerdeki yazılar İngilizce.</sub>
   değiştirmek için eski PIN gerekir.
 - Art arda 5 yanlış PIN'den sonra kullanıcı 5 dakika engellenir. Her yeni engel iki
   kat uzar; süre dolmadan yalnızca `root` kaldırabilir.
+- Yanlış PIN'i bir dakika içinde doğrusu izlemezse masaüstünde bildirim çıkar.
 - TPM'in deneme sayacı LUKS veya BitLocker PIN'leriyle ortaktır. Servis bu
   yüzden TPM haklarının son çeyreğini hiç kullanmaz.
 - PAM modülü yalnızca bilgisayarın başında açık oturumu olan kullanıcıya PIN

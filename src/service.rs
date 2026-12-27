@@ -1,5 +1,6 @@
 use crate::{
     Engine, Error, KeyBlob, Op, Passkey, Pin, Reply, Request, Result, Status, TpmSource,
+    notice::WrongPins,
     pinkdf::Params,
     pinlock::{PinLock, PinLockError},
     store::Store,
@@ -30,6 +31,9 @@ impl Service {
 
     /// `caller` must come from the kernel, not from the request.
     pub fn handle(&mut self, caller: u32, req: &Request) -> Reply {
+        if req.op == Op::WrongPins {
+            return self.wrong_pins(caller, req.uid);
+        }
         let status = self.run(caller, req).unwrap_or_else(|e| {
             eprintln!("request {:?} for uid {} failed: {e}", req.op, req.uid);
             match e {
@@ -43,6 +47,26 @@ impl Service {
             _ => self.attempts_left(req.uid).unwrap_or(0),
         };
         Reply { status, attempts_left }
+    }
+
+    /// Not for root either: whoever asks is the one who gets told.
+    fn wrong_pins(&mut self, caller: u32, uid: u32) -> Reply {
+        if caller != uid {
+            return Reply { status: Status::Denied, attempts_left: 0 };
+        }
+        let mut count = 0;
+        let result = now().and_then(|now| self.note(uid, |w| count = w.take(now)));
+        match result {
+            Ok(()) => Reply { status: Status::Ok, attempts_left: count },
+            Err(_) => Reply { status: Status::Failed, attempts_left: 0 },
+        }
+    }
+
+    fn note(&self, uid: u32, change: impl FnOnce(&mut WrongPins)) -> Result<()> {
+        let before = self.store.wrong_pins(uid)?;
+        let mut wrong = before;
+        change(&mut wrong);
+        if wrong == before { Ok(()) } else { self.store.set_wrong_pins(uid, wrong) }
     }
 
     /// Requests about passkeys. Only the user's own, and that includes root:
@@ -126,7 +150,7 @@ impl Service {
                 eprintln!("uid {caller} set the PIN of uid {}", req.uid);
                 Ok(Status::Ok)
             }
-            Op::PasskeyCreate | Op::PasskeySign => Ok(Status::Invalid),
+            Op::PasskeyCreate | Op::PasskeySign | Op::WrongPins => Ok(Status::Invalid),
             Op::Reset => {
                 self.store.set_record(req.uid, None)?;
                 Ok(Status::Ok)
@@ -178,6 +202,15 @@ impl Service {
             Err(_) => lock.give_back(uid),
         }
         self.save(uid, &lock)?;
+        let noted = now().and_then(|now| match &result {
+            Ok(()) => self.note(uid, |w| w.right(now)),
+            Err(Error::WrongPin) => self.note(uid, |w| w.wrong(now)),
+            Err(_) => Ok(()),
+        });
+        // Only a message depends on it, so it must not stop a login.
+        if let Err(e) = noted {
+            eprintln!("cannot note the attempt of uid {uid}: {e}");
+        }
         match result {
             Ok(()) => Ok(Status::Ok),
             Err(Error::WrongPin) => Ok(Status::WrongPin),

@@ -10,6 +10,7 @@
 mod blob;
 pub mod daemon;
 mod engine;
+mod notice;
 pub mod pinkdf;
 mod pinlock;
 mod service;

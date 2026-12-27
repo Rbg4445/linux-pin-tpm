@@ -77,6 +77,35 @@ fn changing_the_pin_needs_the_old_one() {
 }
 
 #[test]
+fn only_the_user_hears_about_wrong_pins() {
+    let (tpm, mut s) = start(32);
+    enroll(&mut s, ALICE, "493817");
+    let ask = |s: &mut Service, caller| {
+        let reply = s.handle(caller, &request(Op::WrongPins, ALICE, None, None));
+        (reply.status, reply.attempts_left)
+    };
+    assert_eq!(verify(&mut s, ALICE, "000000"), Status::WrongPin);
+    assert_eq!(ask(&mut s, ALICE), (Status::Ok, 0), "the right PIN may still follow");
+
+    // As if it had happened long ago: the last eight bytes are the time.
+    let file = state(&tpm).join(format!("{ALICE}.wrong"));
+    let mut data = fs::read(&file).unwrap();
+    data[8..].fill(0);
+    fs::write(&file, data).unwrap();
+    assert_eq!(verify(&mut s, ALICE, "493817"), Status::Ok);
+    for other in [0, BOB] {
+        assert_eq!(ask(&mut s, other), (Status::Denied, 0));
+    }
+    assert_eq!(ask(&mut s, ALICE), (Status::Ok, 1));
+    assert_eq!(ask(&mut s, ALICE), (Status::Ok, 0));
+
+    // Even without a place to write it down, the PIN works.
+    fs::create_dir(state(&tpm).join(format!("{ALICE}.wrong.tmp"))).unwrap();
+    assert_eq!(verify(&mut s, ALICE, "000000"), Status::WrongPin);
+    assert_eq!(verify(&mut s, ALICE, "493817"), Status::Ok);
+}
+
+#[test]
 fn weak_pins_are_refused_even_from_root() {
     let (_tpm, mut s) = start(32);
     let reply = s.handle(0, &request(Op::SetPin, ALICE, None, Some("123456")));

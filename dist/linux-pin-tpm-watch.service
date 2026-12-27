@@ -1,0 +1,14 @@
+[Unit]
+Description=Messages about wrong PINs (linux-pin-tpm)
+PartOf=graphical-session.target
+After=graphical-session.target
+
+[Service]
+ExecStart=/usr/local/bin/linux-pin-tpm watch
+Restart=on-failure
+RestartSec=10
+MemoryMax=32M
+NoNewPrivileges=yes
+
+[Install]
+WantedBy=graphical-session.target

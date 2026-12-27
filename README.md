@@ -48,6 +48,8 @@ and a virtual TPM.</sub>
   the old PIN.
 - 5 wrong PINs in a row block the user for 5 minutes. Each further block lasts
   twice as long, and only `root` can lift it early.
+- If the right PIN does not follow a wrong one within a minute, a message appears on
+  the desktop.
 - The TPM's own attempt counter is shared with LUKS and BitLocker PINs, so the
   daemon never uses the last quarter of its attempts.
 - The PAM module only offers the PIN to users with an open session at the machine.

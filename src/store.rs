@@ -1,6 +1,6 @@
-//! Per-user files: `<uid>.pinkey` and `<uid>.fails`.
+//! Per-user files: `<uid>.pinkey`, `<uid>.fails` and `<uid>.wrong`.
 
-use crate::{Error, KeyBlob, Result, pinlock::Record};
+use crate::{Error, KeyBlob, Result, notice::WrongPins, pinlock::Record};
 use std::{
     fs::{self, DirBuilder, File, OpenOptions},
     io::{self, Write},
@@ -73,10 +73,26 @@ impl Store {
         self.write(&format!("{uid}.fails"), &data, false)
     }
 
+    /// Only for a message to the user, so an unreadable file counts as none.
+    pub fn wrong_pins(&self, uid: u32) -> Result<WrongPins> {
+        let data = self.read(&format!("{uid}.wrong"))?;
+        Ok(data.and_then(|d| WrongPins::from_bytes(&d)).unwrap_or_default())
+    }
+
+    pub fn set_wrong_pins(&self, uid: u32, wrong: WrongPins) -> Result<()> {
+        let name = format!("{uid}.wrong");
+        if wrong.is_empty() {
+            self.delete(&name)
+        } else {
+            self.write(&name, &wrong.to_bytes(), false)
+        }
+    }
+
     /// Forgets the user. The key goes first: without it the rest is harmless.
     pub fn remove(&self, uid: u32) -> Result<()> {
         self.delete(&format!("{uid}.pinkey"))?;
         File::open(&self.dir)?.sync_all()?;
+        self.delete(&format!("{uid}.wrong"))?;
         self.delete(&format!("{uid}.fails"))
     }
 

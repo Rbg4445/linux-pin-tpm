@@ -43,7 +43,8 @@
 - **Hesabında çalışan kötü amaçlı program.** Sahte bir PIN ekranı gösterebilir ve
   yerel oturum koşulunu aşabilir. Şifre için de aynısı geçerlidir. Doğru PIN
   sayacı sıfırladığı için, her girişin ardından birkaç deneme daha yapabilir;
-  doğum günü gibi tahmin edilebilir PIN'ler seçmeyin.
+  doğum günü gibi tahmin edilebilir PIN'ler seçmeyin. `linux-pin-tpm-watch`'ın
+  gösterdiği yanlış PIN bildirimini de gizleyebilir.
 - **`sudo` ve siteler için tek PIN.** Böyle bir program passkey penceresinin nasıl
   başlatıldığını da değiştirip bir site için yazdığınız PIN'i okuyabilir. PIN'i
   `sudo`'da da kullanıyorsanız `root` olabilir. Bunu istemiyorsanız PIN'i yalnızca

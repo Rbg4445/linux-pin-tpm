@@ -3,7 +3,7 @@
 [Trigger]
 Operation = Upgrade
 Type = Package
-Target = linux-pin-tpm
+Target = pinguin
 
 [Action]
 Description = Restarting the PIN daemon if it runs...

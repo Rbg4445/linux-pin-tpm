@@ -20,7 +20,7 @@ Window {
     minimumWidth: width; maximumWidth: width; minimumHeight: height; maximumHeight: height
     x: Screen.virtualX + (Screen.width - width) / 2; y: Screen.virtualY + (Screen.height - height) / 3
     flags: Qt.Dialog | Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint
-    title: "linux-pin-tpm"
+    title: "PinGuin"
 
     Look { id: theme }
 
@@ -91,7 +91,7 @@ Window {
         Keys.onDownPressed: if (win.page === "choose" && win.current < win.accounts.length - 1) win.current++
     }
 
-    Label { look: theme; x: 24; y: 18; font.pixelSize: 12; color: theme.dim; text: "linux-pin-tpm" }
+    Label { look: theme; x: 24; y: 18; font.pixelSize: 12; color: theme.dim; text: "PinGuin" }
     Label {
         look: theme
         anchors { right: parent.right; rightMargin: 12; top: parent.top; topMargin: 8 }

@@ -1,7 +1,8 @@
 [Desktop Entry]
 Type=Application
-Name=PIN Settings
-Name[tr]=PIN Ayarları
+Name=PinGuin
+GenericName=PIN Settings
+GenericName[tr]=PIN Ayarları
 Comment=See and change the PIN that the TPM checks
 Comment[tr]=TPM'in denetlediği PIN'i gör ve değiştir
 Exec=linux-pin-tpm settings

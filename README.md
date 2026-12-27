@@ -1,6 +1,6 @@
-# linux-pin-tpm
+# PinGuin
 
-![linux-pin-tpm: sign in with a PIN that your TPM chip checks](docs/banner.svg)
+![PinGuin: sign in with a PIN that your TPM chip checks](docs/banner.svg)
 
 [Türkçe](README.tr.md)
 
@@ -9,8 +9,9 @@
 [![stars](https://img.shields.io/github/stars/Rbg4445/linux-pin-tpm?style=flat&label=stars&color=3f6f9f)](https://github.com/Rbg4445/linux-pin-tpm/stargazers)
 [![open issues](https://img.shields.io/github/issues/Rbg4445/linux-pin-tpm?label=open%20issues&color=3f6f9f)](https://github.com/Rbg4445/linux-pin-tpm/issues)
 
-Sign in with a PIN on Linux, like Windows Hello: the TPM 2.0 chip in your
-computer checks the PIN, and your password stays as the fallback.
+PIN + penguin: sign in with a PIN on Linux, like Windows Hello: the TPM 2.0 chip in your
+computer checks the PIN, and your password stays as the fallback. The commands and
+files are still called `linux-pin-tpm`, the first name of this project.
 
 ![A wrong PIN is refused, the right one unlocks, and the password still works](docs/lock-screen.gif)
 
@@ -72,7 +73,7 @@ repository, then run in it:
     ./setup.sh uninstall     # undoes everything
 
 With Qt 6 and its development files, `install` ends with a short guide that asks for
-your first PIN. "PIN Settings" in the application menu changes it later. Without
+your first PIN. "PinGuin" in the application menu changes it later. Without
 them the terminal asks.
 
 | After installing | Later |

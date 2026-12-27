@@ -1,6 +1,6 @@
-# linux-pin-tpm
+# PinGuin
 
-![linux-pin-tpm: TPM çipinin doğruladığı PIN ile giriş](docs/baslik.svg)
+![PinGuin: TPM çipinin doğruladığı PIN ile giriş](docs/baslik.svg)
 
 [English](README.md)
 
@@ -9,8 +9,9 @@
 [![yıldız](https://img.shields.io/github/stars/Rbg4445/linux-pin-tpm?style=flat&label=y%C4%B1ld%C4%B1z&color=3f6f9f)](https://github.com/Rbg4445/linux-pin-tpm/stargazers)
 [![açık konu](https://img.shields.io/github/issues/Rbg4445/linux-pin-tpm?label=a%C3%A7%C4%B1k%20konu&color=3f6f9f)](https://github.com/Rbg4445/linux-pin-tpm/issues)
 
-Linux'ta Windows Hello gibi PIN ile giriş: PIN'i bilgisayarındaki TPM 2.0 çipi
-doğrular, şifren yedekte kalır.
+PIN + penguen. Linux'ta Windows Hello gibi PIN ile giriş: PIN'i bilgisayarındaki TPM 2.0 çipi
+doğrular, şifren yedekte kalır. Komutların ve dosyaların adı, projenin ilk adı olan
+`linux-pin-tpm` olarak kaldı.
 
 ![Yanlış PIN reddedilir, doğrusu ekranı açar, şifre çalışmaya devam eder](docs/lock-screen.gif)
 
@@ -67,7 +68,7 @@ Gerekenler: TPM 2.0, Rust 1.85, Arch/CachyOS'ta `tpm2-tss`. Depoyu indirip için
     ./setup.sh uninstall     # her şeyi geri alır, PIN'leri siler
 
 Qt 6 ve geliştirme dosyaları varsa kurulum, ilk PIN'inizi belirleten kısa bir
-rehberle biter. Sonradan değiştirmek için uygulama menüsünde "PIN Ayarları" var.
+rehberle biter. Sonradan değiştirmek için uygulama menüsünde "PinGuin" var.
 Yoksa PIN'i terminal sorar.
 
 | Kurulumdan sonra | Daha sonra |

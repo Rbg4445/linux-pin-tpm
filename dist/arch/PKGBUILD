@@ -1,8 +1,8 @@
 # Maintainer: Rbg4445 <Rbg4445@users.noreply.github.com>
-pkgname=linux-pin-tpm
-pkgver=0.5.0
+pkgname=pinguin
+pkgver=0.7.0
 pkgrel=1
-pkgdesc='Sign in with a PIN that the TPM 2.0 chip checks, for sudo and the KDE lock screen (experimental)'
+pkgdesc='Sign in with a PIN that the TPM 2.0 chip checks, for the KDE lock screen, sudo and passkeys (experimental)'
 arch=(x86_64)
 url='https://github.com/Rbg4445/linux-pin-tpm'
 license=('(MIT OR Apache-2.0) AND LGPL-3.0-or-later')
@@ -10,9 +10,9 @@ depends=(bash gcc-libs glibc pam sudo systemd systemd-libs tpm2-tss)
 makedepends=(cargo git qt6-declarative)
 checkdepends=(swtpm tpm2-tools)
 optdepends=('plasma-desktop: PIN box on the lock screen'
-            'qt6-declarative: passkeys in browsers')
+            'qt6-declarative: guide, PIN settings, passkeys in browsers')
 install=$pkgname.install
-source=("git+$url.git#tag=v$pkgver")
+source=("$pkgname::git+$url.git#tag=v$pkgver")
 # Before publishing: updpkgsums
 b2sums=(SKIP)
 

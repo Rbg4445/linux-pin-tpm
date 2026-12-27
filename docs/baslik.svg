@@ -1,10 +1,14 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 300" font-family="system-ui, 'Segoe UI', 'Noto Sans', sans-serif" role="img" aria-label="linux-pin-tpm: TPM çipinin doğruladığı PIN ile giriş. KDE kilit ekranı, sudo, passkey, şifre hep yedekte.">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 300" font-family="system-ui, 'Segoe UI', 'Noto Sans', sans-serif" role="img" aria-label="PinGuin: TPM çipinin doğruladığı PIN ile giriş. KDE kilit ekranı, sudo, passkey, şifre hep yedekte.">
 <rect width="960" height="300" rx="14" fill="#12263c"/>
 <g stroke="#3f6f9f" stroke-width="6" stroke-linecap="round"><path d="M100 62V82M100 218V238"/><path d="M130 62V82M130 218V238"/><path d="M160 62V82M160 218V238"/><path d="M190 62V82M190 218V238"/><path d="M57 105H77M213 105H233"/><path d="M57 135H77M213 135H233"/><path d="M57 165H77M213 165H233"/><path d="M57 195H77M213 195H233"/></g>
 <rect x="77" y="82" width="136" height="136" rx="14" fill="#1d3a59" stroke="#7fb4e6" stroke-width="3"/>
-<path d="M127 142v-14a18 18 0 0 1 36 0v14" fill="none" stroke="#fff" stroke-width="7"/><rect x="113" y="140" width="64" height="48" rx="8" fill="#fff"/>
-<g fill="#12263c"><circle cx="126" cy="164" r="4.5"/><circle cx="138.7" cy="164" r="4.5"/><circle cx="151.3" cy="164" r="4.5"/><circle cx="164" cy="164" r="4.5"/></g>
-<text x="280" y="128" fill="#fff" font-size="52" font-weight="700">linux-pin-tpm</text>
+<defs><linearGradient id="s" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#1c7be0"/><stop offset="1" stop-color="#5a35c9"/></linearGradient></defs>
+<path d="M145 88c17 14 40 21 62 21v52c0 40-28 65-62 79-34-14-62-39-62-79v-52c22 0 45-7 62-21z" fill="url(#s)"/>
+<g fill="#101b33"><ellipse cx="118" cy="173" rx="7" ry="20" transform="rotate(20 118 173)"/><ellipse cx="172" cy="173" rx="7" ry="20" transform="rotate(-20 172 173)"/><ellipse cx="145" cy="168" rx="29" ry="41"/></g>
+<g fill="#fff"><ellipse cx="145" cy="180" rx="21" ry="27"/><ellipse cx="135" cy="150" rx="11" ry="12.5"/><ellipse cx="155" cy="150" rx="11" ry="12.5"/></g>
+<g fill="#101b33"><ellipse cx="138" cy="150" rx="3.5" ry="4.2"/><ellipse cx="152" cy="150" rx="3.5" ry="4.2"/></g>
+<g fill="#ffa62b"><path d="M136 158h18l-9 11z"/><ellipse cx="132" cy="209" rx="11" ry="5"/><ellipse cx="158" cy="209" rx="11" ry="5"/></g>
+<text x="280" y="128" fill="#fff" font-size="52" font-weight="700">PinGuin</text>
 <text x="282" y="168" fill="#b9cde2" font-size="21">TPM çipinin doğruladığı PIN ile giriş</text>
 <rect x="282" y="196" width="150" height="36" rx="18" fill="#1d3a59" stroke="#3f6f9f"/><text x="357.0" y="220" fill="#fff" font-size="15" text-anchor="middle">KDE kilit ekranı</text>
 <rect x="444" y="196" width="74" height="36" rx="18" fill="#1d3a59" stroke="#3f6f9f"/><text x="481.0" y="220" fill="#fff" font-size="15" text-anchor="middle">sudo</text>

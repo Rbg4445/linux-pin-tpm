@@ -18,7 +18,7 @@ Window {
 
     width: 780; height: 500
     minimumWidth: width; maximumWidth: width; minimumHeight: height; maximumHeight: height
-    title: guide ? theme.say("Set up your PIN", "PIN'ini kur") : theme.say("PIN settings", "PIN ayarları")
+    title: guide ? theme.say("Set up PinGuin", "PinGuin kurulumu") : theme.say("PinGuin settings", "PinGuin ayarları")
 
     Look { id: theme }
 
@@ -177,8 +177,8 @@ Window {
             }
             Label {
                 look: theme; y: 186; width: parent.width; wrapMode: Text.WordWrap; font.pixelSize: 13; color: theme.dim
-                text: theme.say("To turn one on or off, use linux-pin-tpm's setup program in a terminal.",
-                               "Açıp kapatmak için terminalde linux-pin-tpm'in kurulum programını kullan.")
+                text: theme.say("To turn one on or off, use PinGuin's setup program in a terminal.",
+                               "Açıp kapatmak için terminalde PinGuin'in kurulum programını kullan.")
             }
             Label {
                 look: theme; y: 236; width: parent.width; wrapMode: Text.WordWrap; text: win.note

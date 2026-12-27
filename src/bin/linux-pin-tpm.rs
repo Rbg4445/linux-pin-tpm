@@ -154,7 +154,7 @@ fn notify(wrong: u32) -> bool {
     Command::new("busctl")
         .args(["--user", "--quiet", "call", "org.freedesktop.Notifications"])
         .args(["/org/freedesktop/Notifications", "org.freedesktop.Notifications", "Notify"])
-        .args(["susssasa{sv}i", "linux-pin-tpm", "0", "dialog-password", &title, text])
+        .args(["susssasa{sv}i", "PinGuin", "0", "dialog-password", &title, text])
         .args(["0", "1", "urgency", "y", "2", "0"])
         .stdin(Stdio::null())
         .status()

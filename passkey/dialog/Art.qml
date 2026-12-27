@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
-// A shield with a key, a number pad, and four dots with a lock.
+// A shield with a penguin, a number pad, and four dots with a lock.
 import QtQuick
 
 Canvas {
@@ -79,19 +79,34 @@ Canvas {
         c.bezierCurveTo(28, 25, 44, 20, 56, 10)
         c.fill()
 
-        // Its key.
-        c.save()
-        c.translate(56, 62)
-        c.rotate(-Math.PI / 4)
-        c.strokeStyle = "#ffffff"
-        c.lineWidth = 6
+        // Its penguin.
+        const oval = (x, y, w, h, color) => {
+            c.fillStyle = color
+            c.beginPath()
+            c.ellipse(x - w / 2, y - h / 2, w, h)
+            c.fill()
+        }
+        const coat = "#101b33"
+        for (const side of [-1, 1]) {
+            c.save()
+            c.translate(56 + side * 19, 70)
+            c.rotate(-side * 0.35)
+            oval(0, 0, 10, 28, coat)
+            c.restore()
+        }
+        oval(56, 67, 42, 58, coat)
+        oval(56, 75, 30, 38, "#ffffff")
+        oval(49, 54, 16, 18, "#ffffff")
+        oval(63, 54, 16, 18, "#ffffff")
+        oval(51, 54, 5, 6, coat)
+        oval(61, 54, 5, 6, coat)
+        c.fillStyle = "#ffa62b"
         c.beginPath()
-        c.arc(13, 0, 10, 0, 2 * Math.PI)
-        c.stroke()
-        c.fillStyle = "#ffffff"
-        c.fillRect(-28, -3, 32, 6)
-        c.fillRect(-26, 0, 5, 10)
-        c.fillRect(-16, 0, 5, 8)
-        c.restore()
+        c.moveTo(50, 60)
+        c.lineTo(62, 60)
+        c.lineTo(56, 68)
+        c.fill()
+        oval(47, 96, 15, 7, "#ffa62b")
+        oval(65, 96, 15, 7, "#ffa62b")
     }
 }

@@ -13,6 +13,8 @@ Window {
     property string note
     property bool good: false
     readonly property bool guide: state.guide
+    // Set up for websites only; this computer does not ask for the PIN.
+    readonly property bool sitesOnly: state.uses.length === 1 && state.uses[0] === "passkey"
     readonly property bool form: page === "change" || page === "first"
     readonly property string shown: page === "waiting" ? returnTo : page
 
@@ -106,7 +108,8 @@ Window {
     }
 
     readonly property var words: ({
-        welcome: [theme.say("Use a PIN on this computer", "Bu bilgisayarda PIN kullan"), ""],
+        welcome: [sitesOnly ? theme.say("Sign in to websites with a PIN", "Sitelere PIN ile gir")
+                            : theme.say("Use a PIN on this computer", "Bu bilgisayarda PIN kullan"), ""],
         first: [theme.say("Choose your PIN", "PIN'ini belirle"),
                 theme.say("It works only on this computer.", "Yalnızca bu bilgisayarda geçerlidir.")],
         change: [theme.say("Change your PIN", "PIN'ini değiştir"),
@@ -136,11 +139,15 @@ Window {
             y: 52; width: parent.width; spacing: 18
             Repeater {
                 model: [
-                    theme.say("Unlock the screen with 6 to 12 digits instead of your whole password.",
+                    win.sitesOnly ? theme.say("Your browser asks for 6 to 12 digits instead of the website's password.",
+                                              "Tarayıcın sitenin şifresi yerine 6-12 rakam sorar.")
+                    : theme.say("Unlock the screen with 6 to 12 digits instead of your whole password.",
                              "Ekranın kilidini uzun şifren yerine 6-12 rakamla aç."),
                     theme.say("The PIN works only on this computer. Its TPM chip checks it and blocks guessing after 5 wrong tries.",
                              "PIN yalnızca bu bilgisayarda geçerlidir. TPM çipi denetler, 5 yanlış denemeden sonra engeller."),
-                    theme.say("Your password keeps working everywhere, so you cannot lock yourself out.",
+                    win.sitesOnly ? theme.say("Logging in to this computer does not change. Keep another way to sign in to each website.",
+                                              "Bilgisayara girişin değişmez. Her siteye başka bir giriş yolun da olsun.")
+                    : theme.say("Your password keeps working everywhere, so you cannot lock yourself out.",
                              "Şifren her yerde çalışmaya devam eder, yani dışarıda kalmazsın."),
                     theme.say("This is an experimental project. Keep your password in a safe place.",
                              "Bu deneysel bir projedir. Şifreni güvenli bir yerde sakla.")

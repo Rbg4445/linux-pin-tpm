@@ -42,6 +42,8 @@ usage: linux-pin-tpm-setup <command>
 
   install             start the daemon, set your PIN, and use it to unlock the
                       KDE screen
+  install passkey     the same, but only for websites: passkeys in browsers, and
+                      nothing about logging in to this computer changes
   enable  WHERE       use the PIN there: sudo, kde (the lock screen) or admin (the
                       windows that ask before a program acts as administrator)
   disable WHERE       use only the password there
@@ -59,6 +61,8 @@ usage: ./setup.sh <command>
 
   install             build and install, set your PIN, and use it to unlock the
                       KDE screen; run it again to update
+  install passkey     the same, but only for websites: passkeys in browsers, and
+                      nothing about logging in to this computer changes
   enable  WHERE       use the PIN there: sudo, kde (the lock screen) or admin (the
                       windows that ask before a program acts as administrator)
   disable WHERE       use only the password there
@@ -233,10 +237,14 @@ check_build() {
     done
 }
 
+# copy_daemon [passkey]
 copy_daemon() {
     put 755 target/release/linux-pin-tpm $BIN/linux-pin-tpm
     put 755 target/release/linux-pin-tpmd $BIN/linux-pin-tpmd
-    put 755 target/release/libpam_linux_pin_tpm.so "$(module_dir)/$MODULE"
+    # Without a PIN for this computer there is no need for the PAM module.
+    if [ "${1:-}" != passkey ] || [ -e "$(module_dir)/$MODULE" ]; then
+        put 755 target/release/libpam_linux_pin_tpm.so "$(module_dir)/$MODULE"
+    fi
     put 644 dist/linux-pin-tpmd.service $UNIT
     put 644 dist/linux-pin-tpm-watch.service $WATCH_UNIT
     # Not built where Qt's development files are missing.
@@ -246,13 +254,18 @@ copy_daemon() {
     fi
 }
 
+# do_install [passkey] [guided]
 do_install() {
-    local uid=${SUDO_UID:-0}
+    local uid=${SUDO_UID:-0} only=
+    if [ "${1:-}" = passkey ]; then
+        only=passkey
+        shift
+    fi
     [ $PACKAGED = yes ] || check_build
     [ -c "$TPM" ] || die "no TPM 2.0 at $TPM; it may be turned off in the firmware (fTPM, PTT)"
     [ "$(stat -c %G "$TPM")" = tss ] || die "$TPM does not belong to the group tss (on Arch: install tpm2-tss and restart)"
 
-    [ $PACKAGED = yes ] || copy_daemon
+    [ $PACKAGED = yes ] || copy_daemon $only
     systemctl daemon-reload
     systemctl enable --quiet linux-pin-tpmd
     systemctl --global enable --quiet linux-pin-tpm-watch
@@ -273,6 +286,13 @@ do_install() {
     else
         echo "Choose a PIN of 6 to 12 digits. It works only on this computer."
         $BIN/linux-pin-tpm set-pin --uid "$uid" || die "no PIN set; run this again to continue"
+    fi
+
+    if [ -n "$only" ]; then
+        enable_passkey
+        echo "Done. To update, run $SELF install passkey again. To use the PIN for this"
+        echo "computer as well: $SELF install"
+        return
     fi
 
     if install_box; then
@@ -349,7 +369,12 @@ do_report() {
 command=${1:-}
 case $command in
     # "guided": the window asks for the first PIN, not the terminal.
-    install) [ $# = 1 ] || [ "$*" = "install guided" ] || usage ;;
+    install)
+        case $* in
+            install | "install guided" | "install passkey" | "install passkey guided") ;;
+            *) usage ;;
+        esac
+        ;;
     uninstall | off) [ $# = 1 ] || usage ;;
     enable | disable) [ $# = 2 ] || usage; [ "$2" = passkey ] || pam_file "$2" >/dev/null ;;
     status) [ $# = 1 ] || usage; do_status; exit ;;
@@ -363,6 +388,7 @@ if [ "$(id -u)" != 0 ]; then
         cargo build --release --locked --workspace
         if ! passkey/dialog/build.sh target/release/linux-pin-tpm-dialog 2>/dev/null; then
             rm -f target/release/linux-pin-tpm-dialog
+            [ "${2:-}" != passkey ] || die "passkeys need Qt 6, its development files and a C++ compiler"
             say "without the window for PIN settings, which needs Qt 6 and its development files"
         fi
     fi
@@ -372,9 +398,9 @@ if [ "$(id -u)" != 0 ]; then
     fi
     window=$BIN/linux-pin-tpm-dialog
     [ $PACKAGED = yes ] || window=target/release/linux-pin-tpm-dialog
-    if [ "$*" = install ] && [ -n "${WAYLAND_DISPLAY:-}${DISPLAY:-}" ] && [ -e "$window" ] &&
+    if [[ "$*" = install || "$*" = "install passkey" ]] && [ -n "${WAYLAND_DISPLAY:-}${DISPLAY:-}" ] && [ -e "$window" ] &&
         ! ldd "$window" | grep -q 'not found' && ! $BIN/linux-pin-tpm status >/dev/null 2>&1; then
-        sudo -- "$(readlink -f "$0")" install guided
+        sudo -- "$(readlink -f "$0")" "$@" guided
         $BIN/linux-pin-tpm welcome || true
         $BIN/linux-pin-tpm status >/dev/null 2>&1 ||
             say "no PIN set yet; run linux-pin-tpm welcome, or: sudo linux-pin-tpm set-pin --uid $(id -u)"
@@ -389,7 +415,7 @@ umask 022
 exec 9>/run/linux-pin-tpm-setup.lock
 flock -n 9 || die "setup.sh is already running"
 case $command in
-    install) do_install "${2:-}" ;;
+    install) do_install "${@:2}" ;;
     uninstall | off | report) "do_$command" ;;
     *)
         if [ "$2" = passkey ]; then "${command}_passkey"; else "$command" "$2"; fi

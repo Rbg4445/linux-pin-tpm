@@ -84,6 +84,11 @@ Run `install` again to update. The PIN box appears after you next log in. The
 login screen, SSH and `system-auth` are left alone, and the password keeps
 working everywhere.
 
+**Only for websites.** `./setup.sh install passkey` sets up [passkeys](#passkeys-first-version)
+and nothing else. The PAM module is not even installed, so logging in to the
+computer, `sudo` and the lock screen stay exactly as they are. This also needs Qt 6
+and a C++ compiler. To update later, run the same command.
+
 **Arch package** `pinguin`. Not in the AUR, which takes no new accounts at the
 moment. Build it from [dist/arch](dist/arch) instead, after `./setup.sh uninstall`
 if you used that before:

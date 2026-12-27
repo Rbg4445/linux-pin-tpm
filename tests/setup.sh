@@ -24,6 +24,7 @@ touch $modules/pam_unix.so
 built=target/debug/lib$MODULE
 [ -e $built ] || built=target/release/lib$MODULE
 cp $built $modules/$MODULE
+cp $built /run/module
 [ -z "$(ls $PAM)" ] || { echo "not isolated"; exit 1; }
 
 failed=0
@@ -99,9 +100,57 @@ rm $modules/$MODULE
 refuses enable sudo
 [ "$(count sudo)" = 0 ] || fail "enabled without a working module"
 
-for wrong in "" "enable" "enable all" "install all" "install guided x" "uninstall guided" "enable ../../tmp/x" "status sudo" "report x"; do
+for wrong in "" "enable" "enable all" "install all" "install guided x" "install guided passkey" "install passkey x" "uninstall guided" "enable ../../tmp/x" "status sudo" "report x"; do
     # shellcheck disable=SC2086
     refuses $wrong
 done
+# From here on the whole of setup.sh runs, with stand-ins for what it installs, for
+# systemd and for the TPM. Everything it writes to is temporary.
+start "installing"
+mkdir -p target/release
+mount -t tmpfs none target/release
+mount -t tmpfs none /usr/local
+mount -t tmpfs none /etc/systemd
+if [ -d /usr/share/plasma ]; then
+    mount -t tmpfs none /usr/share/plasma
+    mkdir -p /usr/share/plasma/shells/org.kde.plasma.desktop/contents/lockscreen
+    touch /usr/share/plasma/shells/org.kde.plasma.desktop/contents/lockscreen/LockScreen.qml
+fi
+for file in linux-pin-tpm linux-pin-tpmd linux-pin-tpm-uhid linux-pin-tpm-passkey linux-pin-tpm-dialog; do
+    echo "$file" >target/release/$file
+done
+cp /run/module target/release/lib$MODULE
+mkdir -p /run/stubs /run/dev /run/linux-pin-tpm
+echo 'exit 0' >/run/stubs/systemctl
+printf 'case "$*" in "-c %%G "*) echo tss ;; *) exec /usr/bin/stat "$@" ;; esac\n' >/run/stubs/stat
+sed -i '1i #!/bin/bash' /run/stubs/*
+chmod 755 /run/stubs/*
+for file in null tpmrm0; do
+    touch /run/dev/$file
+    mount --bind /dev/null /run/dev/$file
+done
+python3 -c 'import socket; socket.socket(socket.AF_UNIX).bind("/run/linux-pin-tpm/socket")'
+mount --rbind /run/dev /dev
+export PATH=/run/stubs:/usr/bin:/bin
+unset SUDO_UID
+printf 'auth include system-auth\naccount include system-auth\n' | tee $PAM/sudo $PAM/kde >$PAM/polkit-1
+cp -a $PAM /run/before
+
+setup install passkey || fail "install passkey: $(cat /run/out)"
+same "install passkey"
+[ ! -e $modules/$MODULE ] || fail "the PAM module was installed for passkeys only"
+[ -e /usr/local/bin/linux-pin-tpm-passkey ] || fail "no passkey program installed"
+refuses enable sudo
+setup install || fail "install: $(cat /run/out)"
+[ -e $modules/$MODULE ] || fail "install did not bring the PAM module"
+setup enable sudo || fail "enable: $(cat /run/out)"
+# Whoever has more turned on keeps it.
+setup install passkey || fail "install passkey again: $(cat /run/out)"
+[ "$(count sudo)" = 1 ] || fail "install passkey turned sudo off"
+setup uninstall || fail "uninstall: $(cat /run/out)"
+same uninstall
+left=$(find $modules /usr/local /etc/systemd -name '*pin*tpm*')
+[ -z "$left" ] || fail "left behind: $left"
+
 [ $failed = 0 ] && echo "setup.sh: all good"
 exit $failed

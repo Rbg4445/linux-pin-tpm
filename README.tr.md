@@ -79,6 +79,11 @@ Güncellemek için `install`'ı yeniden çalıştırın. PIN kutusu bir sonraki 
 açışta görünür. Açılış ekranına, SSH'a ve `system-auth`'a dokunmaz; şifre her
 yerde çalışmaya devam eder.
 
+**Yalnızca siteler için.** `./setup.sh install passkey` sadece
+[passkey](#passkey-ilk-sürüm) özelliğini kurar. PAM modülü hiç kurulmaz; bilgisayara
+giriş, `sudo` ve kilit ekranı olduğu gibi kalır. Bunun için Qt 6 ve bir C++
+derleyicisi de gerekir. Güncellemek için aynı komutu yeniden çalıştırın.
+
 **Arch paketi** `pinguin`. AUR şu an yeni hesap almadığı için orada değil. Bunun
 yerine [dist/arch](dist/arch) klasöründen derleyin; daha önce `setup.sh` ile
 kurduysanız önce `./setup.sh uninstall` çalıştırın:

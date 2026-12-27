@@ -121,7 +121,7 @@ rm $modules/$MODULE
 refuses enable sudo
 [ "$(count sudo)" = 0 ] || fail "enabled without a working module"
 
-for wrong in "" "enable" "enable all" "install all" "install guided x" "install guided passkey" "install passkey x" "uninstall guided" "enable ../../tmp/x" "status sudo" "report x"; do
+for wrong in "" "enable" "enable all" "install all" "install guided x" "install guided passkey" "install passkey x" "uninstall guided" "enable ../../tmp/x" "status sudo" "packages x" "report x"; do
     # shellcheck disable=SC2086
     refuses $wrong
 done
@@ -143,6 +143,8 @@ for file in linux-pin-tpm linux-pin-tpmd linux-pin-tpm-uhid linux-pin-tpm-passke
 done
 cp /run/module target/release/lib$MODULE
 mkdir -p /run/stubs /run/dev /run/linux-pin-tpm
+refuses install # no systemd
+mkdir -p /run/systemd/system
 echo 'exit 0' >/run/stubs/systemctl
 printf 'case "$*" in "-c %%G "*) echo tss ;; *) exec /usr/bin/stat "$@" ;; esac\n' >/run/stubs/stat
 sed -i '1i #!/bin/bash' /run/stubs/*
@@ -194,6 +196,16 @@ setup uninstall || fail "uninstall: $(cat /run/out)"
 same uninstall
 left=$(find $modules /usr/local /etc/systemd -name '*pin*tpm*')
 [ -z "$left" ] || fail "left behind: $left"
+
+start "distributions"
+touch /run/os-release
+mount --bind /run/os-release /etc/os-release
+for system in 'ID=cachyos ID_LIKE=arch pacman' 'ID=debian ID_LIKE= apt' 'ID=linuxmint ID_LIKE="ubuntu debian" apt' \
+    'ID=fedora ID_LIKE= dnf' 'ID=nobara ID_LIKE="rhel centos fedora" dnf' 'ID=opensuse-tumbleweed ID_LIKE="opensuse suse" zypper' 'ID=void ID_LIKE= -'; do
+    printf '%s\n%s\n' "${system%% *}" "$(sed 's/^[^ ]* //; s/ [^ ]*$//' <<<"$system")" >/etc/os-release
+    setup packages && got=$(cut -d ' ' -f 2 /run/out) || got=-
+    [ "$got" = "${system##* }" ] || fail "$system: $got"
+done
 
 start "languages"
 one=$(awk '/(^|[^a-z])(say|die|tell) "/ && !/\\$/ && gsub(/" "|" \$|"\$bad" "|" >&2/, "&") == 0' setup.sh)

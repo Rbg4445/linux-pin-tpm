@@ -1,0 +1,37 @@
+name: distributions
+
+on:
+  push:
+    branches: [main, "try/**"]
+  pull_request:
+  schedule:
+    - cron: "43 5 * * 1" # rolling distributions change without a new commit
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  try:
+    name: ${{ matrix.image }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        image:
+          - archlinux:latest
+          - cachyos/cachyos:latest
+          - debian:13
+          - ubuntu:26.04
+          - fedora:latest
+          - opensuse/tumbleweed:latest
+          - opensuse/leap:16.0
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # Privileged, because the tests mount over PAM's folders in namespaces of their own.
+      - run: docker run --rm --privileged -v "$PWD:/source" "$IMAGE" /source/tests/distribution.sh --in-a-container
+        env:
+          IMAGE: ${{ matrix.image }}

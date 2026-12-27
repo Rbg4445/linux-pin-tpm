@@ -2,6 +2,8 @@
 # Builds the PIN window. Needs a C++ compiler and Qt 6 (Declarative).
 # usage: build.sh OUTPUT
 set -eu
+# Where some distributions keep qmake6.
+PATH=$PATH:/usr/lib/qt6/bin:/usr/lib64/qt6/bin
 out=$(realpath "$1")
 cd "$(dirname "$0")"
 libexec=$(qmake6 -query QT_HOST_LIBEXECS)

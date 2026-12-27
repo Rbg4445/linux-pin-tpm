@@ -66,6 +66,7 @@ USAGE
   uninstall           her şeyi geri al, bütün PIN'leri ve onlarla
                       passkey'leri sil
   status              neyin açık olduğunu göster
+  packages            bu dağıtımda gereken paketleri kuran komutu yaz
   report              hata bildirimi için gerekenleri yaz; isim ve PIN içermez
 
 Şifren her yerde çalışmaya devam eder.
@@ -88,6 +89,7 @@ usage: linux-pin-tpm-setup <command>
   uninstall           turn everything off and delete all PINs, and with
                       them the passkeys
   status              show what is in use
+  packages            print the command that installs what this needs
   report              print what a bug report needs; no names, no PINs
 
 Your password keeps working everywhere.
@@ -107,6 +109,7 @@ usage: ./setup.sh <command>
   uninstall           undo everything and delete all PINs, and with them
                       the passkeys
   status              show what is in use
+  packages            print the command that installs what this needs
   report              print what a bug report needs; no names, no PINs
 
 Your password keeps working everywhere.
@@ -127,6 +130,38 @@ module_dir() {
     done
     die "no PAM modules found on this system" \
         "bu sistemde PAM modülü bulunamadı"
+}
+
+# The command that installs what this needs, for building it and for running it.
+packages() {
+    local id like
+    id=$(. /etc/os-release 2>/dev/null && echo "${ID:-}") || true
+    like=$(. /etc/os-release 2>/dev/null && echo "${ID_LIKE:-}") || true
+    case " $id $like " in
+        *" arch "*) echo "sudo pacman -S --needed rust gcc pkgconf tpm2-tss qt6-declarative" ;;
+        *" debian "* | *" ubuntu "*)
+            echo "sudo apt install cargo g++ pkg-config libtss2-dev libpam0g-dev libsystemd-dev tpm-udev qmake6 qt6-declarative-dev qml6-module-qtquick qml6-module-qtquick-window" ;;
+        *" fedora "* | *" rhel "*)
+            echo "sudo dnf install cargo gcc-c++ pkgconf-pkg-config tpm2-tss-devel pam-devel systemd-devel qt6-qtdeclarative-devel" ;;
+        *suse*)
+            echo "sudo zypper install cargo gcc-c++ pkgconf-pkg-config tpm2-0-tss tpm2-0-tss-devel pam-devel systemd-devel qt6-declarative-devel qt6-declarative-imports" ;;
+        *) return 1 ;;
+    esac
+}
+
+# What to do about something that is missing, where it is known.
+hint() {
+    local command
+    command=$(packages) || return 0
+    [ $turkish = yes ] && echo "; şunu çalıştır: $command" || echo "; run: $command"
+}
+
+# Better now than halfway.
+check_system() {
+    [ -d /run/systemd/system ] || die "this needs systemd, which does not run here" \
+        "bunun için systemd gerekli, burada çalışmıyor"
+    [ $PACKAGED = yes ] || [ -w "$(module_dir)" ] || die "/usr is read-only here, as on Fedora Atomic, SteamOS or MicroOS; not supported yet" \
+        "burada /usr salt okunur (Fedora Atomic, SteamOS, MicroOS gibi); henüz desteklenmiyor"
 }
 
 # put MODE SOURCE TARGET: the target is the old file or the whole new one, even
@@ -236,8 +271,8 @@ enable_passkey() {
         die "passkeys are not installed; run ./setup.sh install passkey in the folder with the source" \
         "passkey kurulu değil; kaynak klasöründe çalıştır: ./setup.sh install passkey"
     elif ldd $BIN/linux-pin-tpm-dialog | grep -q 'not found'; then
-        die "the PIN window needs Qt 6 (on Arch: qt6-declarative)" \
-        "PIN penceresi için Qt 6 gerekli (Arch'ta: qt6-declarative)"
+        die "the PIN window needs Qt 6$(hint)" \
+        "PIN penceresi için Qt 6 gerekli$(hint)"
     fi
     systemctl daemon-reload
     systemctl enable --quiet linux-pin-tpm-uhid
@@ -300,8 +335,8 @@ check_build() {
         [ -e "target/release/$file" ] || die "not built yet; run this as your normal user" \
         "henüz derlenmedi; bunu normal kullanıcınla çalıştır"
         bad=$(ldd "target/release/$file" | grep 'not found' || true)
-        [ -z "$bad" ] || die "missing libraries (on Arch: tpm2-tss):"$'\n'"$bad" \
-        "eksik kitaplıklar var (Arch'ta: tpm2-tss):"$'\n'"$bad"
+        [ -z "$bad" ] || die "missing libraries$(hint)"$'\n'"$bad" \
+        "eksik kitaplıklar var$(hint)"$'\n'"$bad"
     done
 }
 
@@ -332,11 +367,12 @@ do_install() {
         only=passkey
         shift
     fi
+    check_system
     [ $PACKAGED = yes ] || check_build
     [ -c "$TPM" ] || die "no TPM 2.0 at $TPM; it may be turned off in the firmware (fTPM, PTT)" \
         "$TPM yok, yani TPM 2.0 bulunamadı; BIOS'ta kapalı olabilir (fTPM, PTT)"
-    [ "$(stat -c %G "$TPM")" = tss ] || die "$TPM does not belong to the group tss (on Arch: install tpm2-tss and restart)" \
-        "$TPM, tss grubuna ait değil (Arch'ta: tpm2-tss kur ve yeniden başlat)"
+    [ "$(stat -c %G "$TPM")" = tss ] || die "$TPM does not belong to the group tss$(hint), then restart" \
+        "$TPM, tss grubuna ait değil$(hint), sonra yeniden başlat"
 
     [ $PACKAGED = yes ] || copy_daemon $only
     systemctl daemon-reload
@@ -479,6 +515,12 @@ case $command in
     uninstall | off) [ $# = 1 ] || usage ;;
     enable | disable) [ $# = 2 ] || usage; [ "$2" = passkey ] || pam_file "$2" >/dev/null ;;
     status) [ $# = 1 ] || usage; do_status; exit ;;
+    packages)
+        [ $# = 1 ] || usage
+        packages || die "this distribution is not known here; README.md names what is needed" \
+        "bu dağıtım burada tanınmıyor; gerekenler README.tr.md içinde"
+        exit
+        ;;
     report) [ $# = 1 ] || usage ;;
     *) usage ;;
 esac
@@ -493,6 +535,7 @@ no_pin() {
 if [ "$(id -u)" != 0 ]; then
     # Not as root: building runs code from all dependencies.
     if [ "$PACKAGED $command" = "no install" ]; then
+        command -v cargo >/dev/null || die "Rust is not installed$(hint)" "Rust kurulu değil$(hint)"
         cargo build --release --locked --workspace
         if ! passkey/dialog/build.sh target/release/linux-pin-tpm-dialog 2>/dev/null; then
             rm -f target/release/linux-pin-tpm-dialog

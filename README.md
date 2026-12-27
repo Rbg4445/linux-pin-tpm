@@ -20,7 +20,7 @@ files are still called `linux-pin-tpm`, the first name of this project.
 | ![Never written down. The PIN is stretched with Argon2id and used only once. No file contains it.](docs/en/card-stored.svg) | ![A switch for each place. Turn it on for the lock screen, sudo, administrator windows or websites, and off again.](docs/en/card-switch.svg) |
 | ![English and Turkish. Windows, messages and setup follow the language of your system.](docs/en/card-language.svg) | ![Open to inspect. Written in Rust. The tests log in for real, against a simulated chip, after every change.](docs/en/card-open.svg) |
 
-All 50 pictures: [gallery](docs/gallery.md)
+All 51 pictures: [gallery](docs/gallery.md)
 
 > [!WARNING]
 > **Experimental. Keep your password login.** So far it has run on a real
@@ -147,12 +147,21 @@ One code base for all of them, no forks, so that every security fix reaches ever
 
 [Tried automatically](https://github.com/Rbg4445/linux-pin-tpm/actions/workflows/distributions.yml) means: in a
 container it builds, passes the tests, logs in through libpam with a simulated TPM, and the
-package installs and leaves again without changing a login file. It does **not** cover a
-real desktop, a real chip or SELinux, which Fedora and openSUSE turn on. The others in
-the table use the same packages but have not been tried.
+package installs and leaves again without changing a login file. The others in the table use the same packages but have not been tried.
+
+![Five real systems, started and restarted. checks passed in 5 virtual machines: 110 / 110; distributions passed in containers: 7 / 7; real computers tried so far: 2](docs/en/tried-systems.svg)
+
+[Five of them](https://github.com/Rbg4445/linux-pin-tpm/actions/workflows/vm.yml) are also started as whole virtual machines, with SELinux on where the
+system turns it on (Fedora, openSUSE). There the package is installed, `sudo` and administrator
+prompts are answered with the PIN, a wrong PIN and the password, the daemon is stopped, the
+machine is restarted and the package removed. Neither covers a real desktop, its lock
+screen or a real chip.
 
 - **The lock screen** has a PIN box only on KDE Plasma. On GNOME and others, `sudo`,
   administrator windows and passkeys can use the PIN.
+- **openSUSE** may let `sudo` ask for root's password instead of yours, and then it never
+  asks for your PIN. Its package `sudo-policy-wheel-auth-self` changes that for members of
+  the group `wheel`; the virtual machines have it installed.
 - **Older systems** such as Ubuntu 24.04 and Mint 22 have a Rust that is too old; get it
   from [rustup.rs](https://rustup.rs).
 - **Not supported:** systems without systemd (Void, Alpine, Artix), and those with a

@@ -2,7 +2,7 @@
 
 [Back to the project](../README.md)
 
-50 pictures. The windows and the lock screen are the real ones, drawn in memory with a pretend user.
+51 pictures. The windows and the lock screen are the real ones, drawn in memory with a pretend user.
 
 ## Lock screen
 
@@ -77,6 +77,8 @@
 ![Stops: Guessing: blocked after 5 wrong PINs; Reading the PIN from a disk without its computer; Another account trying your PIN; Using your passkeys on another computer. Does not stop: Malware in your own account; A stolen computer whose disk is not encrypted; Whoever is root already; Someone who watches you type](en/protects.svg)
 
 ![The last attempts are never used. The chip counts wrong PINs for disk encryption too. Example: a chip that allows 32.](en/attempts-kept.svg)
+
+![Five real systems, started and restarted. checks passed in 5 virtual machines: 110 / 110; distributions passed in containers: 7 / 7; real computers tried so far: 2](en/tried-systems.svg)
 
 ## In short
 

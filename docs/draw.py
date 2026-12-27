@@ -201,6 +201,31 @@ def quarter(t):
     return picture(1200, 222, f"{t[0]}. {t[1]}", b)
 
 
+def tried(t, systems):
+    """What tests/vm.sh found: checks passed in each part, for each system."""
+    b = text(40, 54, t["title"], 25, bold=True) + text(40, 84, t["below"], 18, DIM)
+    for i, (number, words) in enumerate(t["tiles"]):
+        x = 40 + i * 380
+        b += panel(x, 108, 360, 112) + text(x + 24, 160, number, 38, bold=True) + text(x + 24, 194, words, 17.5, DIM)
+    x = (40, 330, 500, 670, 840, 1010)
+    b += "".join(text(x[i], 266, words, 17.5, DIM, True) for i, words in enumerate(t["columns"]))
+    for r, (name, *parts) in enumerate(systems):
+        y = 284 + r * 46
+        b += f'<path d="M40 {y}h1120" stroke="{LINE}"/>' + text(40, y + 30, name, 19, bold=True)
+        for i, (good, of) in enumerate([*parts, tuple(map(sum, zip(*parts)))]):
+            color, mark = (GREEN, "M-5 0l4 4 7-8") if good == of else (RED, "M-4 -4l8 8M4 -4l-8 8")
+            b += f'<g transform="translate({x[i + 1] + 10} {y + 23})"><circle r="10" fill="{color}"/><path d="{mark}" fill="none" stroke="#fff" stroke-width="2.500"/></g>'
+            b += text(x[i + 1] + 30, y + 30, f"{good} / {of}", 19, bold=i == 4)
+    alt = f"{t['title']}. " + "; ".join(f"{words}: {number}" for number, words in t["tiles"])
+    return picture(1200, 284 + 46 * len(systems) + 12, alt, b)
+
+
+# Run 3 of 27 December 2026: before and installing, signing in, after a restart, removing.
+SYSTEMS = [(name, (5, 5), (8, 8), (5, 5), (4, 4)) for name in (
+    "Fedora 45", "Ubuntu 26.04", "Debian 13", "openSUSE Tumbleweed", "openSUSE Leap 16.0")]
+CHECKS = "{} / {}".format(*(sum(part[i] for _, *parts in SYSTEMS for part in parts) for i in (0, 1)))
+
+
 EN = {
     "hero": hero((
         "Sign in to Linux with a PIN|that your TPM chip checks", ["Lock screen", "sudo", "Passkeys", "SSH", "Git"],
@@ -240,6 +265,11 @@ EN = {
     "protects": protects([
         ("Stops", ["Guessing: blocked after 5 wrong PINs", "Reading the PIN from a disk without its computer", "Another account trying your PIN", "Using your passkeys on another computer"]),
         ("Does not stop", ["Malware in your own account", "A stolen computer whose disk is not encrypted", "Whoever is root already", "Someone who watches you type"])]),
+    "tried-systems": tried({
+        "title": "Five real systems, started and restarted",
+        "below": "Virtual machines with a simulated TPM, 27 December 2026. Not a real chip and not a desktop.",
+        "tiles": [(CHECKS, "checks passed in 5 virtual machines"), ("7 / 7", "distributions passed in containers"), ("2", "real computers tried so far")],
+        "columns": ("", "Installing", "Signing in", "After a restart", "Removing", "Together")}, SYSTEMS),
     "attempts-kept": quarter(("The last attempts are never used", "The chip counts wrong PINs for disk encryption too. Example: a chip that allows 32.", "PinGuin stops here at the latest", "kept for the others")),
     "card-chip": card("chip", ("Bound to this chip", "The PIN is worthless on any|other computer. Copying the|disk does not take it along.")),
     "card-password": card("key", ("The password stays", "Leave the PIN empty, or type|the password right there.|You never depend on the PIN.")),
@@ -289,6 +319,11 @@ TR = {
     "protects": protects([
         ("Durdurur", ["Tahmin etmeyi: 5 yanlış PIN'de engeller", "Bilgisayarı olmadan diskten PIN okumayı", "Başka bir hesabın PIN'ini denemesini", "Passkey'lerini başka bilgisayarda kullanmayı"]),
         ("Durdurmaz", ["Kendi hesabına bulaşan zararlı programı", "Diski şifresiz bir bilgisayarın çalınmasını", "Zaten root olmuş birini", "PIN'i yazarken seni izleyeni"])]),
+    "tried-systems": tried({
+        "title": "Beş gerçek sistem, açıldı ve yeniden başlatıldı",
+        "below": "Sanal TPM'li sanal makineler, 27 Aralık 2026. Gerçek çip ve masaüstü değil.",
+        "tiles": [(CHECKS, "madde 5 sanal makinede geçti"), ("7 / 7", "dağıtım kapsayıcıda geçti"), ("2", "gerçek bilgisayarda denendi")],
+        "columns": ("", "Kurulum", "Giriş", "Yeniden başlatınca", "Kaldırma", "Toplam")}, SYSTEMS),
     "attempts-kept": quarter(("Son haklar hiç kullanılmaz", "Çip, disk şifrelemesinin yanlış PIN'lerini de sayar. Örnek: 32 hak veren bir çip.", "PinGuin en geç burada durur", "diğerlerine kalır")),
     "card-chip": card("chip", ("Bu çipe bağlı", "PIN başka bilgisayarda hiçbir|işe yaramaz. Diski kopyalayan|onu da almış olmaz.")),
     "card-password": card("key", ("Şifre yerinde kalır", "PIN'i boş geç veya şifreni|doğrudan oraya yaz.|PIN'e mahkûm değilsin.")),

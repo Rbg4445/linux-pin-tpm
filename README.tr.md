@@ -20,7 +20,7 @@ doğrular, şifren yedekte kalır. Komutların ve dosyaların adı, projenin ilk
 | ![Hiçbir yere yazılmaz. PIN Argon2id ile güçlendirilir, yalnızca bir kez kullanılır. Hiçbir dosyada bulunmaz.](docs/tr/card-stored.svg) | ![Her yer için bir düğme. Kilit ekranı, sudo, yönetici pencereleri ve siteler için ayrı ayrı aç, istersen kapat.](docs/tr/card-switch.svg) |
 | ![Türkçe ve İngilizce. Pencereler, mesajlar ve kurulum sisteminin diline göre değişir.](docs/tr/card-language.svg) | ![İncelemeye açık. Rust ile yazıldı. Testler her değişiklikten sonra sanal bir çiple gerçekten giriş yapar.](docs/tr/card-open.svg) |
 
-50 görselin hepsi: [galeri](docs/galeri.md)
+51 görselin hepsi: [galeri](docs/galeri.md)
 
 > [!WARNING]
 > **Deneysel bir projedir. Şifreyle girişi kapatmayın.** Gerçek TPM çipinde
@@ -143,12 +143,21 @@ Hepsi için tek kod var, ayrı çatallar yok; böylece her güvenlik düzeltmesi
 
 [Otomatik deneme](https://github.com/Rbg4445/linux-pin-tpm/actions/workflows/distributions.yml) şu demek: bir
 kapsayıcıda derlenir, testlerden geçer, sanal TPM ve libpam ile giriş yapar; paket de hiçbir
-giriş dosyasını değiştirmeden kurulup kaldırılır. Gerçek masaüstünü, gerçek çipi ve Fedora
-ile openSUSE'nin açık getirdiği SELinux'u **kapsamaz**. Tablodaki diğerleri aynı paketleri
+giriş dosyasını değiştirmeden kurulup kaldırılır. Tablodaki diğerleri aynı paketleri
 kullanır ama denenmedi.
+
+![Beş gerçek sistem, açıldı ve yeniden başlatıldı. madde 5 sanal makinede geçti: 110 / 110; dağıtım kapsayıcıda geçti: 7 / 7; gerçek bilgisayarda denendi: 2](docs/tr/tried-systems.svg)
+
+[Beşi](https://github.com/Rbg4445/linux-pin-tpm/actions/workflows/vm.yml) ayrıca bütün bir sanal makine olarak açılır; SELinux'u açık getirenlerde (Fedora,
+openSUSE) SELinux açıktır. Orada paket kurulur; `sudo` ve yönetici izni PIN, yanlış PIN ve
+şifreyle denenir; servis durdurulur, makine yeniden başlatılır ve paket kaldırılır. İkisi de
+gerçek masaüstünü, kilit ekranını ve gerçek çipi **kapsamaz**.
 
 - **Kilit ekranında** PIN kutusu yalnızca KDE Plasma'da var. GNOME ve diğerlerinde `sudo`,
   yönetici pencereleri ve passkey'ler PIN kullanabilir.
+- **openSUSE'de** `sudo` sizin değil root'un şifresini isteyebilir; o zaman PIN'inizi hiç
+  sormaz. `sudo-policy-wheel-auth-self` paketi bunu `wheel` grubu için değiştirir; sanal
+  makinelerde bu paket kuruludur.
 - **Eski sistemlerdeki** (Ubuntu 24.04, Mint 22 gibi) Rust yetersizdir;
   [rustup.rs](https://rustup.rs) üzerinden kurun.
 - **Desteklenmeyenler:** systemd kullanmayanlar (Void, Alpine, Artix), `/usr` klasörü salt

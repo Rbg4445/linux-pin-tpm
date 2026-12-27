@@ -2,7 +2,7 @@
 
 [Projeye dön](../README.tr.md)
 
-50 görsel. Pencereler ve kilit ekranı gerçektir; sahte bir kullanıcıyla bellekte çizilmiştir.
+51 görsel. Pencereler ve kilit ekranı gerçektir; sahte bir kullanıcıyla bellekte çizilmiştir.
 
 ## Kilit ekranı
 
@@ -77,6 +77,8 @@
 ![Durdurur: Tahmin etmeyi: 5 yanlış PIN'de engeller; Bilgisayarı olmadan diskten PIN okumayı; Başka bir hesabın PIN'ini denemesini; Passkey'lerini başka bilgisayarda kullanmayı. Durdurmaz: Kendi hesabına bulaşan zararlı programı; Diski şifresiz bir bilgisayarın çalınmasını; Zaten root olmuş birini; PIN'i yazarken seni izleyeni](tr/protects.svg)
 
 ![Son haklar hiç kullanılmaz. Çip, disk şifrelemesinin yanlış PIN'lerini de sayar. Örnek: 32 hak veren bir çip.](tr/attempts-kept.svg)
+
+![Beş gerçek sistem, açıldı ve yeniden başlatıldı. madde 5 sanal makinede geçti: 110 / 110; dağıtım kapsayıcıda geçti: 7 / 7; gerçek bilgisayarda denendi: 2](tr/tried-systems.svg)
 
 ## Kısaca
 

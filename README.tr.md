@@ -111,6 +111,7 @@ daha eski. GNOME'un kilit ekranı desteklenmiyor, `sudo` destekleniyor.
 Debian: `swtpm tpm2-tools libtss2-dev cargo gcc pkg-config`
 
     cargo test --workspace   # her test kendi swtpm'ini açar; root ile çalıştırmayın
+    cargo build --workspace && sudo tests/pam.py   # libpam ile girişler, gerçek sistemden ayrı
 
 Elle denemek için:
 

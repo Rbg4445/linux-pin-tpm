@@ -31,6 +31,8 @@ jobs:
       - run: cargo clippy --locked --workspace --all-targets -- -D warnings
       # On copies of PAM files, in a namespace of its own.
       - run: cargo build --locked -p pam-linux-pin-tpm && sudo tests/setup.sh
+      # Real logins through libpam, with a simulated TPM and a made-up user.
+      - run: cargo build --locked --workspace && sudo tests/pam.py
 
   # Other versions of everything, and no Debian paths.
   fedora:
@@ -38,15 +40,16 @@ jobs:
     timeout-minutes: 30
     container:
       image: fedora:latest
-      options: --privileged # tests/setup.sh mounts over PAM's folders
+      options: --privileged # the last two mount over PAM's folders
     steps:
-      - run: dnf -y -q install cargo gcc git swtpm tpm2-tools tpm2-tss-devel pam-devel systemd-devel pkgconf util-linux diffutils
+      - run: dnf -y -q install cargo gcc git swtpm tpm2-tools tpm2-tss-devel pam-devel systemd-devel pkgconf util-linux diffutils python3
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - run: useradd tester && chown -R tester .
-      - run: setpriv --reuid=tester --regid=tester --init-groups env HOME=/home/tester TSS2_LOG=all+none sh -c 'cargo test --locked --workspace && cargo build --locked -p pam-linux-pin-tpm'
+      - run: setpriv --reuid=tester --regid=tester --init-groups env HOME=/home/tester TSS2_LOG=all+none sh -c 'cargo test --locked --workspace && cargo build --locked --workspace'
       - run: tests/setup.sh
+      - run: tests/pam.py
 
   advisories:
     runs-on: ubuntu-24.04

@@ -49,6 +49,8 @@ Report holes as described there, not in a public issue.
 - `cargo fmt --all --check` and `cargo test --workspace`
   must pass. The tests need `swtpm`, not a TPM, and must not run as root.
 - Changes to `setup.sh`: `tests/setup.sh`, which works on copies of PAM files.
+- Changes to the PAM module: `sudo tests/pam.py`, which logs in a made-up user through
+  libpam, in namespaces of its own.
 - Changes to the PIN box: `kde/test/run.sh` (needs Plasma 6 and `qmltestrunner`).
 - A fix for a bug comes with a test that fails without it.
 - If you used an AI, say so, and send only what you understand and have tested.

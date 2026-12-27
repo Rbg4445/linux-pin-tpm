@@ -114,6 +114,7 @@ has an older Plasma. GNOME's lock screen is not supported; `sudo` is.
 Debian: `swtpm tpm2-tools libtss2-dev cargo gcc pkg-config`
 
     cargo test --workspace   # each test starts its own swtpm; do not run as root
+    cargo build --workspace && sudo tests/pam.py   # logins through libpam, apart from the real system
 
 By hand:
 

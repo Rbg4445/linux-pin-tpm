@@ -25,7 +25,8 @@ Item {
         "Wrong PIN, 1 attempt left.": "PIN yanlış, 1 deneme hakkın kaldı.",
         "Wrong PIN. It is now blocked; use your password.": "PIN yanlış ve engellendi. Şifreni kullan.",
         "PIN is blocked after too many wrong attempts. Use your password.": "Çok fazla yanlış deneme yapıldığı için PIN engellendi. Şifreni kullan.",
-        "The PIN cannot be checked right now. Use your password.": "PIN şu an kontrol edilemiyor. Şifreni kullan."
+        "The PIN cannot be checked right now. Use your password.": "PIN şu an kontrol edilemiyor. Şifreni kullan.",
+        "The TPM has changed since the PIN was set. Use your password, then set a new PIN.": "PIN belirlendikten sonra TPM değişmiş. Şifreni kullan, sonra yeni PIN belirle."
     }) : ({})
 
     // PAM is waiting for a PIN right now.

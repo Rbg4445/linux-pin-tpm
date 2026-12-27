@@ -68,12 +68,13 @@ Gerekenler: TPM 2.0, Rust 1.85, Arch/CachyOS'ta `tpm2-tss`. Depoyu indirip için
     ./setup.sh uninstall     # her şeyi geri alır, PIN'leri siler
 
 Qt 6 ve geliştirme dosyaları varsa kurulum, ilk PIN'inizi belirleten kısa bir
-rehberle biter. Sonradan değiştirmek için uygulama menüsünde "PinGuin" var.
-Yoksa PIN'i terminal sorar.
+rehberle biter. PIN'i sonradan değiştirmek, kilit ekranı, `sudo` ve diğerlerini
+düğmeyle açıp kapatmak için uygulama menüsünde "PinGuin" var. Qt yoksa PIN'i
+terminal sorar.
 
 | Kurulumdan sonra | Daha sonra |
 |---|---|
-| ![Rehber PIN'in ne işe yaradığını anlatır](docs/rehber.png) | ![Ayarlar PIN'in nerelerde geçerli olduğunu gösterir](docs/pin-ayarlari.png) |
+| ![Rehber PIN'in ne işe yaradığını anlatır](docs/rehber.png) | ![Ayarlarda PIN'in geçerli olduğu her yer için bir düğme var](docs/pin-ayarlari.png) |
 
 Güncellemek için `install`'ı yeniden çalıştırın. PIN kutusu bir sonraki oturum
 açışta görünür. Açılış ekranına, SSH'a ve `system-auth`'a dokunmaz; şifre her
@@ -93,6 +94,15 @@ kurduysanız önce `./setup.sh uninstall` çalıştırın:
 `setup.sh` ile aynı komutları alan `linux-pin-tpm-setup` programını
 kurar. `linux-pin-tpm-setup install` çalıştırılana kadar hiçbir şey açılmaz. Paket
 silinirken PIN önce her yerde kapatılır.
+
+**Debian paketi** `pinguin`, Debian 13 ve sonrası için. `dist/deb/build.sh` derler ve
+neye ihtiyacı olduğunu yazar. Sonra:
+
+    sudo apt install ./pinguin_*.deb
+    linux-pin-tpm-setup install
+
+Kilit ekranındaki PIN kutusu yalnızca Plasma 6.8.4'te denendi, Debian 13'ün Plasma'sı
+daha eski. GNOME'un kilit ekranı desteklenmiyor, `sudo` destekleniyor.
 
 ## Deneme
 

@@ -8,6 +8,8 @@ set -euo pipefail
 
 # "yes" in the copy that a package installs as linux-pin-tpm-setup. The files
 # then belong to the package manager; this only turns things on and off.
+# "local" in the copy that ./setup.sh install leaves in /usr/local/bin, so that the
+# settings window can run it as root: a file of root, not one in someone's home.
 PACKAGED=no
 
 BIN=/usr/local/bin
@@ -32,11 +34,43 @@ if [ $PACKAGED = yes ]; then
     BIN=/usr/bin
     UNIT=$PACKAGED_UNIT
     UHID_UNIT=/usr/lib/systemd/system/linux-pin-tpm-uhid.service
+elif [ $PACKAGED = local ]; then
+    SELF=linux-pin-tpm-setup
 else
     SELF=./setup.sh
 fi
 
+# The language of the session, or else of the system.
+turkish=no
+language=${LC_ALL:-${LC_MESSAGES:-${LANG:-}}}
+[ -n "$language" ] || language=$(sed -n 's/^LANG="\{0,1\}//p' /etc/locale.conf /etc/default/locale 2>/dev/null | head -n 1 || true)
+case $language in tr | tr[_.]*) turkish=yes ;; esac
+
 usage() {
+    if [ $turkish = yes ]; then
+        echo "kullanım: $SELF <komut>"
+        cat <<USAGE
+
+  install             kur, PIN belirle ve KDE ekranının kilidini onunla aç;
+                      güncellemek için yeniden çalıştır
+  install passkey     aynısı, ama yalnızca siteler için: tarayıcıda passkey;
+                      bu bilgisayara girişte hiçbir şey değişmez
+  enable  YER         orada PIN kullan: sudo, kde (kilit ekranı) veya admin
+                      (yönetici izni isteyen pencereler)
+  disable YER         orada yalnızca şifre kullan
+  enable  passkey     tarayıcılara PIN'li passkey sun (deneysel)
+  disable passkey     bunu durdur; passkey'ler ~/.local/share/linux-pin-tpm içinde kalır
+USAGE
+        [ $PACKAGED = no ] || echo "  off                 her şeyi kapat ama PIN'leri sakla"
+        cat <<USAGE
+  uninstall           her şeyi geri al ve bütün PIN'leri sil
+  status              neyin açık olduğunu göster
+  report              hata bildirimi için gerekenleri yaz; isim ve PIN içermez
+
+Şifren her yerde çalışmaya devam eder.
+USAGE
+        exit 2
+    fi
     [ $PACKAGED = no ] || cat <<USAGE
 usage: linux-pin-tpm-setup <command>
 
@@ -77,8 +111,10 @@ USAGE
     exit 2
 }
 
-die() { echo "error: $*" >&2; exit 1; }
-say() { echo "- $*"; }
+# Each takes the words in English and in Turkish.
+tell() { [ $turkish = yes ] && echo "$2" || echo "$1"; }
+say() { tell "- $1" "- $2"; }
+die() { tell "error: $1" "hata: $2" >&2; exit 1; }
 
 module_dir() {
     local dir
@@ -86,7 +122,8 @@ module_dir() {
         /usr/lib64/security /usr/lib/security; do
         [ -e "$dir/pam_unix.so" ] && { echo "$dir"; return; }
     done
-    die "no PAM modules found on this system"
+    die "no PAM modules found on this system" \
+        "bu sistemde PAM modülü bulunamadı"
 }
 
 # put MODE SOURCE TARGET: the target is the old file or the whole new one, even
@@ -97,7 +134,7 @@ put() {
     tmp=$(mktemp "$(dirname "$3")/.linux-pin-tpm.XXXXXX")
     if ! { cat "$2" >"$tmp" && chmod "$1" "$tmp" && sync "$tmp" && mv -f "$tmp" "$3"; }; then
         rm -f "$tmp"
-        die "cannot write $3"
+        die "cannot write $3" "$3 yazılamadı"
     fi
 }
 
@@ -124,17 +161,20 @@ stripped() { awk -v mark="$MARK" '$0 == mark { skip = 1; next } skip { skip = 0;
 enable() {
     local file source tmp
     file=$(pam_file "$1")
-    enabled "$1" && { say "$1 already offers the PIN"; return; }
+    enabled "$1" && { say "$1 already offers the PIN" "$1 zaten PIN soruyor"; return; }
     # A module that cannot be loaded must never get into a PAM file.
-    [ -e "$(module_dir)/$MODULE" ] || die "not installed yet; run $SELF install"
-    [ -z "$(LD_BIND_NOW=1 LD_PRELOAD="$(module_dir)/$MODULE" /bin/true 2>&1)" ] || die "$MODULE does not load"
-    [ -L "$file" ] && die "$file is a link, which another tool manages; not touching it"
+    [ -e "$(module_dir)/$MODULE" ] || die "not installed yet; run $SELF install" \
+        "henüz kurulu değil; çalıştır: $SELF install"
+    [ -z "$(LD_BIND_NOW=1 LD_PRELOAD="$(module_dir)/$MODULE" /bin/true 2>&1)" ] || die "$MODULE does not load" "$MODULE yüklenemiyor"
+    [ -L "$file" ] && die "$file is a link, which another tool manages; not touching it" \
+        "$file başka bir aracın yönettiği bir bağlantı; dokunulmadı"
     source=$file
     if [ ! -e "$file" ]; then
         source=/usr/lib/pam.d/${file##*/}
-        [ -e "$source" ] || die "there is no PAM file for $1"
+        [ -e "$source" ] || die "there is no PAM file for $1" "$1 için PAM dosyası yok"
     fi
-    grep -qE '^[[:space:]]*(-?auth|@include)[[:space:]]' "$source" || die "$source looks unusual; not touching it"
+    grep -qE '^[[:space:]]*(-?auth|@include)[[:space:]]' "$source" || die "$source looks unusual; not touching it" \
+        "$source alışılmışın dışında görünüyor; dokunulmadı"
     tmp=$(mktemp)
     {
         [ "$source" = "$file" ] || echo "$CREATED $source"
@@ -143,7 +183,7 @@ enable() {
     } >"$tmp"
     put "$(stat -c %a "$source")" "$tmp" "$file"
     rm -f "$tmp"
-    say "$1 offers the PIN ($file)"
+    say "$1 offers the PIN ($file)" "$1 artık PIN soruyor ($file)"
 }
 
 disable() {
@@ -154,7 +194,8 @@ disable() {
     stripped "$file" >"$tmp"
     if grep -qF "$MODULE" "$tmp"; then
         rm -f "$tmp"
-        die "$file names $MODULE in a line this script did not write; remove it yourself"
+        die "$file names $MODULE in a line this script did not write; remove it yourself" \
+        "$file içindeki $MODULE satırını bu betik yazmadı; o satırı kendin sil"
     fi
     source=$(sed -n "1s|^$CREATED ||p" "$file")
     if [ -n "$source" ]; then
@@ -166,30 +207,37 @@ disable() {
         put "$(stat -c %a "$file")" "$tmp" "$file"
     fi
     rm -f "$tmp"
-    say "$1 uses only the password"
+    say "$1 uses only the password" "$1 yalnızca şifre soruyor"
 }
 
 enable_passkey() {
-    [ -S /run/linux-pin-tpm/socket ] || die "not installed yet; run $SELF install"
+    [ -S /run/linux-pin-tpm/socket ] || die "not installed yet; run $SELF install" \
+        "henüz kurulu değil; çalıştır: $SELF install"
     if [ $PACKAGED = no ]; then
         copy_passkey
+    elif [ ! -e $UHID_UNIT ] || [ ! -e $BIN/linux-pin-tpm-dialog ]; then
+        die "passkeys are not installed; run ./setup.sh install passkey in the folder with the source" \
+        "passkey kurulu değil; kaynak klasöründe çalıştır: ./setup.sh install passkey"
     elif ldd $BIN/linux-pin-tpm-dialog | grep -q 'not found'; then
-        die "the PIN window needs Qt 6 (on Arch: qt6-declarative)"
+        die "the PIN window needs Qt 6 (on Arch: qt6-declarative)" \
+        "PIN penceresi için Qt 6 gerekli (Arch'ta: qt6-declarative)"
     fi
     systemctl daemon-reload
     systemctl enable --quiet linux-pin-tpm-uhid
     systemctl restart linux-pin-tpm-uhid
     systemctl --global enable --quiet linux-pin-tpm-passkey
-    say "browsers can use passkeys with the PIN after you log out and in again"
+    say "browsers can use passkeys with the PIN after you log out and in again" \
+        "oturumu kapatıp yeniden açınca tarayıcılar PIN'li passkey kullanabilir"
 }
 
 copy_passkey() {
     local file
     for file in linux-pin-tpm-uhid linux-pin-tpm-passkey linux-pin-tpm-dialog; do
-        [ -e "target/release/$file" ] || die "not built yet; run this as your normal user"
+        [ -e "target/release/$file" ] || die "not built yet; run this as your normal user" \
+        "henüz derlenmedi; bunu normal kullanıcınla çalıştır"
     done
     # A daemon from before passkeys does not know what the others ask of it.
-    [ "$(sha256sum <target/release/linux-pin-tpmd)" = "$(sha256sum <$BIN/linux-pin-tpmd)" ] || die "update first: ./setup.sh install"
+    [ "$(sha256sum <target/release/linux-pin-tpmd)" = "$(sha256sum <$BIN/linux-pin-tpmd)" ] || die "update first: ./setup.sh install" "önce güncelle: ./setup.sh install"
     for file in linux-pin-tpm-uhid linux-pin-tpm-passkey linux-pin-tpm-dialog; do
         put 755 "target/release/$file" "$BIN/$file"
     done
@@ -201,16 +249,14 @@ disable_passkey() {
     [ -e $UHID_UNIT ] || return 0
     systemctl --global disable --quiet linux-pin-tpm-passkey || true
     systemctl disable --quiet --now linux-pin-tpm-uhid || true
-    if [ $PACKAGED = no ]; then
-        rm -f $UHID_UNIT $AGENT_UNIT $BIN/linux-pin-tpm-uhid $BIN/linux-pin-tpm-passkey
-        systemctl daemon-reload
-    fi
-    say "browsers no longer see passkeys from here"
+    say "browsers no longer see passkeys from here" \
+        "tarayıcılar artık buradaki passkey'leri görmüyor"
 }
 
 install_box() {
     [ -e "$SHELLS/org.kde.plasma.desktop/contents/lockscreen/LockScreen.qml" ] || return 1
-    [ $PACKAGED = yes ] || copy_box
+    [ $PACKAGED != no ] || copy_box
+    [ -e "$SHELLS/$BOX" ] || return 1
     # Only for KWin, which starts the lock screen. The desktop keeps its shell.
     printf '[Service]\nEnvironment=PLASMA_DEFAULT_SHELL=%s\n' "$BOX" >"$work/kwin"
     put 644 "$work/kwin" "$KWIN"
@@ -229,11 +275,14 @@ copy_box() {
 
 check_build() {
     local file bad
-    [ ! -e $PACKAGED_UNIT ] || die "already installed by your package manager; use linux-pin-tpm-setup"
+    [ ! -e $PACKAGED_UNIT ] || die "already installed by your package manager; use linux-pin-tpm-setup" \
+        "paket yöneticinle zaten kurulmuş; linux-pin-tpm-setup kullan"
     for file in linux-pin-tpm linux-pin-tpmd libpam_linux_pin_tpm.so; do
-        [ -e "target/release/$file" ] || die "not built yet; run this as your normal user"
+        [ -e "target/release/$file" ] || die "not built yet; run this as your normal user" \
+        "henüz derlenmedi; bunu normal kullanıcınla çalıştır"
         bad=$(ldd "target/release/$file" | grep 'not found' || true)
-        [ -z "$bad" ] || die "missing libraries (on Arch: tpm2-tss):"$'\n'"$bad"
+        [ -z "$bad" ] || die "missing libraries (on Arch: tpm2-tss):"$'\n'"$bad" \
+        "eksik kitaplıklar var (Arch'ta: tpm2-tss):"$'\n'"$bad"
     done
 }
 
@@ -251,7 +300,10 @@ copy_daemon() {
     if [ -e target/release/linux-pin-tpm-dialog ]; then
         put 755 target/release/linux-pin-tpm-dialog $BIN/linux-pin-tpm-dialog
         put 644 dist/linux-pin-tpm-settings.desktop $SETTINGS
+        copy_passkey # off until someone turns it on
     fi
+    sed 's/^PACKAGED=no$/PACKAGED=local/' setup.sh >"$work/setup"
+    put 755 "$work/setup" $BIN/linux-pin-tpm-setup
 }
 
 # do_install [passkey] [guided]
@@ -262,8 +314,10 @@ do_install() {
         shift
     fi
     [ $PACKAGED = yes ] || check_build
-    [ -c "$TPM" ] || die "no TPM 2.0 at $TPM; it may be turned off in the firmware (fTPM, PTT)"
-    [ "$(stat -c %G "$TPM")" = tss ] || die "$TPM does not belong to the group tss (on Arch: install tpm2-tss and restart)"
+    [ -c "$TPM" ] || die "no TPM 2.0 at $TPM; it may be turned off in the firmware (fTPM, PTT)" \
+        "$TPM yok, yani TPM 2.0 bulunamadı; BIOS'ta kapalı olabilir (fTPM, PTT)"
+    [ "$(stat -c %G "$TPM")" = tss ] || die "$TPM does not belong to the group tss (on Arch: install tpm2-tss and restart)" \
+        "$TPM, tss grubuna ait değil (Arch'ta: tpm2-tss kur ve yeniden başlat)"
 
     [ $PACKAGED = yes ] || copy_daemon $only
     systemctl daemon-reload
@@ -274,35 +328,44 @@ do_install() {
         [ -S /run/linux-pin-tpm/socket ] && break
         sleep 0.1
     done
-    systemctl is-active --quiet linux-pin-tpmd || die "the daemon does not start; see: journalctl -u linux-pin-tpmd"
-    say "daemon installed and running"
+    systemctl is-active --quiet linux-pin-tpmd || die "the daemon does not start; see: journalctl -u linux-pin-tpmd" \
+        "servis başlamıyor; bak: journalctl -u linux-pin-tpmd"
+    say "daemon installed and running" "servis kuruldu ve çalışıyor"
 
     if [ "$uid" = 0 ]; then
-        say "no PIN set, since root has none; run: sudo linux-pin-tpm set-pin --uid UID"
+        say "no PIN set, since root has none; run: sudo linux-pin-tpm set-pin --uid UID" \
+        "root için PIN olmaz, bu yüzden belirlenmedi; çalıştır: sudo linux-pin-tpm set-pin --uid UID"
     elif $BIN/linux-pin-tpm status --uid "$uid" >/dev/null 2>&1; then
-        say "your PIN is unchanged"
+        say "your PIN is unchanged" "PIN'in değişmedi"
     elif [ "${1:-}" = guided ]; then
-        say "a window will help you to choose your PIN"
+        say "a window will help you to choose your PIN" \
+        "PIN'ini açılacak pencerede belirleyeceksin"
     else
-        echo "Choose a PIN of 6 to 12 digits. It works only on this computer."
-        $BIN/linux-pin-tpm set-pin --uid "$uid" || die "no PIN set; run this again to continue"
+        tell "Choose a PIN of 6 to 12 digits. It works only on this computer." \
+            "6-12 rakamlı bir PIN belirle. Yalnızca bu bilgisayarda geçerlidir."
+        $BIN/linux-pin-tpm set-pin --uid "$uid" || die "no PIN set; run this again to continue" \
+        "PIN belirlenmedi; devam etmek için bunu yeniden çalıştır"
     fi
 
     if [ -n "$only" ]; then
         enable_passkey
-        echo "Done. To update, run $SELF install passkey again. To use the PIN for this"
-        echo "computer as well: $SELF install"
+        tell "Done. To update, run this again. To use the PIN for this computer as well: $SELF install" \
+            "Tamam. Güncellemek için bunu yeniden çalıştır. PIN'i bu bilgisayarda da kullanmak için: $SELF install"
         return
     fi
 
     if install_box; then
         enable kde
-        say "log out and in again to see the PIN box on the lock screen"
+        say "log out and in again to see the PIN box on the lock screen" \
+        "kilit ekranındaki PIN kutusu için oturumu kapatıp yeniden aç"
     else
-        say "Plasma's lock screen was not found, so the PIN is not used anywhere yet"
+        say "Plasma's lock screen was not found, so the PIN is not used anywhere yet" \
+        "Plasma'nın kilit ekranı bulunamadı, yani PIN henüz hiçbir yerde kullanılmıyor"
     fi
-    echo "Done. To use the PIN for sudo as well: $SELF enable sudo"
-    echo "For the windows that ask for an administrator: $SELF enable admin"
+    tell "Done. To use the PIN for sudo as well: $SELF enable sudo" \
+        "Tamam. PIN'i sudo için de kullanmak istersen: $SELF enable sudo"
+    tell "For the windows that ask for an administrator: $SELF enable admin" \
+        "Yönetici izni isteyen pencereler için: $SELF enable admin"
 }
 
 do_off() {
@@ -314,7 +377,8 @@ do_off() {
     # A "required" line someone added by hand would lock them out.
     local others
     others=$(grep -lsF "$MODULE" /etc/pam.d/* /etc/pam.conf /usr/lib/pam.d/* || true)
-    [ -z "$others" ] || die "still used by these files; remove the lines yourself first:"$'\n'"$others"
+    [ -z "$others" ] || die "still used by these files; remove the lines yourself first:"$'\n'"$others" \
+        "şu dosyalar hâlâ kullanıyor; önce o satırları kendin sil:"$'\n'"$others"
     rm -f "$KWIN"
     rmdir "$(dirname "$KWIN")" 2>/dev/null || true
     [ ! -e $UNIT ] || systemctl disable --quiet --now linux-pin-tpmd || true
@@ -324,35 +388,41 @@ do_off() {
 do_uninstall() {
     do_off
     [ ! -e $UNIT ] || systemctl clean --what=state linux-pin-tpmd ||
-        say "could not delete /var/lib/private/linux-pin-tpm"
+        say "could not delete /var/lib/private/linux-pin-tpm" \
+        "/var/lib/private/linux-pin-tpm silinemedi"
     if [ $PACKAGED = yes ]; then
-        say "everything is off and all PINs are deleted; now remove the package"
+        say "everything is off and all PINs are deleted; now remove the package" \
+        "her şey kapatıldı ve bütün PIN'ler silindi; şimdi paketi kaldır"
         return
     fi
     rm -rf "${SHELLS:?}/$BOX"
     if [ -e $UNIT ]; then
-        rm -f $UNIT $WATCH_UNIT
+        rm -f $UNIT $WATCH_UNIT $UHID_UNIT $AGENT_UNIT
         systemctl daemon-reload
     fi
-    rm -f "$(module_dir)/$MODULE" $BIN/linux-pin-tpm $BIN/linux-pin-tpmd $BIN/linux-pin-tpm-dialog $SETTINGS
+    rm -f "$(module_dir)/$MODULE" $BIN/linux-pin-tpm $BIN/linux-pin-tpmd $BIN/linux-pin-tpm-dialog \
+        $BIN/linux-pin-tpm-uhid $BIN/linux-pin-tpm-passkey $BIN/linux-pin-tpm-setup $SETTINGS
     # Left over if the power failed while installing.
     rm -rf "$(module_dir)"/.linux-pin-tpm.?????? $BIN/.linux-pin-tpm.?????? \
         /etc/pam.d/.linux-pin-tpm.?????? /etc/systemd/system/.linux-pin-tpm.?????? \
         "$(dirname $SETTINGS)"/.linux-pin-tpm.?????? "$SHELLS"/.linux-pin-tpm.??????
-    say "removed, together with all PINs"
+    say "removed, together with all PINs" "kaldırıldı, bütün PIN'ler silindi"
 }
 
 do_status() {
     local service
-    systemctl is-active --quiet linux-pin-tpmd && say "daemon: running" || say "daemon: not running"
+    systemctl is-active --quiet linux-pin-tpmd && say "daemon: running" "servis: çalışıyor" || say "daemon: not running" "servis: çalışmıyor"
     for service in kde sudo admin; do
-        enabled $service && say "$service: PIN or password" || say "$service: password only"
+        enabled $service && say "$service: PIN or password" "$service: PIN veya şifre" || say "$service: password only" "$service: yalnızca şifre"
     done
-    systemctl is-active --quiet linux-pin-tpm-uhid && say "passkeys: offered to browsers" || say "passkeys: off"
+    systemctl is-active --quiet linux-pin-tpm-uhid && say "passkeys: offered to browsers" "passkey: tarayıcılara açık" || say "passkeys: off" "passkey: kapalı"
     [ ! -x $BIN/linux-pin-tpm ] || $BIN/linux-pin-tpm status --uid "${SUDO_UID:-$(id -u)}" || true
 }
 
 do_report() {
+    # For whoever reads the bug report.
+    turkish=no
+    export LC_ALL=C.UTF-8
     local vendor=/sys/class/dmi/id
     echo "linux-pin-tpm: $($BIN/linux-pin-tpm --version 2>/dev/null || echo unknown version)"
     echo "system: $(. /etc/os-release; echo "$PRETTY_NAME"), Linux $(uname -r)"
@@ -365,8 +435,10 @@ do_report() {
     journalctl -b -u linux-pin-tpmd -u linux-pin-tpm-uhid -o cat --no-pager 2>/dev/null | tail -n 20 || true
 }
 
-[ $PACKAGED = yes ] || cd "$(dirname "$(readlink -f "$0")")"
+[ $PACKAGED != no ] || cd "$(dirname "$(readlink -f "$0")")"
 command=${1:-}
+[ "$PACKAGED $command" != "local install" ] || die "run ./setup.sh install in the folder with the source" \
+        "kaynak klasöründe çalıştır: ./setup.sh install"
 case $command in
     # "guided": the window asks for the first PIN, not the terminal.
     install)
@@ -388,8 +460,10 @@ if [ "$(id -u)" != 0 ]; then
         cargo build --release --locked --workspace
         if ! passkey/dialog/build.sh target/release/linux-pin-tpm-dialog 2>/dev/null; then
             rm -f target/release/linux-pin-tpm-dialog
-            [ "${2:-}" != passkey ] || die "passkeys need Qt 6, its development files and a C++ compiler"
-            say "without the window for PIN settings, which needs Qt 6 and its development files"
+            [ "${2:-}" != passkey ] || die "passkeys need Qt 6, its development files and a C++ compiler" \
+        "passkey için Qt 6, geliştirme dosyaları ve bir C++ derleyicisi gerekli"
+            say "without the window for PIN settings, which needs Qt 6 and its development files" \
+        "PIN ayarları penceresi olmadan kuruluyor; onun için Qt 6 ve geliştirme dosyaları gerekli"
         fi
     fi
     if [ "$PACKAGED $command ${2:-}" = "no enable passkey" ]; then
@@ -397,13 +471,14 @@ if [ "$(id -u)" != 0 ]; then
         passkey/dialog/build.sh target/release/linux-pin-tpm-dialog
     fi
     window=$BIN/linux-pin-tpm-dialog
-    [ $PACKAGED = yes ] || window=target/release/linux-pin-tpm-dialog
+    [ $PACKAGED != no ] || window=target/release/linux-pin-tpm-dialog
     if [[ "$*" = install || "$*" = "install passkey" ]] && [ -n "${WAYLAND_DISPLAY:-}${DISPLAY:-}" ] && [ -e "$window" ] &&
         ! ldd "$window" | grep -q 'not found' && ! $BIN/linux-pin-tpm status >/dev/null 2>&1; then
         sudo -- "$(readlink -f "$0")" "$@" guided
         $BIN/linux-pin-tpm welcome || true
         $BIN/linux-pin-tpm status >/dev/null 2>&1 ||
-            say "no PIN set yet; run linux-pin-tpm welcome, or: sudo linux-pin-tpm set-pin --uid $(id -u)"
+            say "no PIN set yet; run linux-pin-tpm welcome, or: sudo linux-pin-tpm set-pin --uid $(id -u)" \
+        "henüz PIN yok; çalıştır: linux-pin-tpm welcome veya sudo linux-pin-tpm set-pin --uid $(id -u)"
         exit
     fi
     exec sudo -- "$(readlink -f "$0")" "$@"
@@ -413,11 +488,13 @@ work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 umask 022
 exec 9>/run/linux-pin-tpm-setup.lock
-flock -n 9 || die "setup.sh is already running"
+flock -n 9 || die "setup.sh is already running" "setup.sh zaten çalışıyor"
 case $command in
     install) do_install "${@:2}" ;;
     uninstall | off | report) "do_$command" ;;
     *)
+        # The PIN box, for those who first installed without the lock screen.
+        [ "$command $2" != "enable kde" ] || install_box || true
         if [ "$2" = passkey ]; then "${command}_passkey"; else "$command" "$2"; fi
         [ "$command $2" != "enable sudo" ] || ! own_sudo_i || enable sudo-i
         [ "$command $2" != "disable sudo" ] || disable sudo-i

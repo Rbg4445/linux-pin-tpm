@@ -73,12 +73,12 @@ repository, then run in it:
     ./setup.sh uninstall     # undoes everything
 
 With Qt 6 and its development files, `install` ends with a short guide that asks for
-your first PIN. "PinGuin" in the application menu changes it later. Without
-them the terminal asks.
+your first PIN. "PinGuin" in the application menu changes it later, and has a
+switch for each place that asks for the PIN. Without them the terminal asks.
 
 | After installing | Later |
 |---|---|
-| ![The guide explains what the PIN does](docs/guide.png) | ![The settings show where the PIN works](docs/pin-settings.png) |
+| ![The guide explains what the PIN does](docs/guide.png) | ![The settings have a switch for each place where the PIN works](docs/pin-settings.png) |
 
 Run `install` again to update. The PIN box appears after you next log in. The
 login screen, SSH and `system-auth` are left alone, and the password keeps
@@ -98,6 +98,15 @@ if you used that before:
 It installs `linux-pin-tpm-setup`, which takes the same
 commands as `setup.sh`. Nothing is on until you run `linux-pin-tpm-setup install`,
 and removing the package first turns the PIN off everywhere.
+
+**Debian package** `pinguin`, for Debian 13 and newer. `dist/deb/build.sh` builds it
+and names what it needs for that. Then:
+
+    sudo apt install ./pinguin_*.deb
+    linux-pin-tpm-setup install
+
+The PIN box for the lock screen has only been tried with Plasma 6.8.4, and Debian 13
+has an older Plasma. GNOME's lock screen is not supported; `sudo` is.
 
 ## Trying it without a TPM
 

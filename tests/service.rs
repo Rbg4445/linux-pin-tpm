@@ -270,7 +270,7 @@ fn the_settings_window_changes_the_pin() {
     let script = r#"#!/bin/sh
 exec 3>"$(dirname "$0")/heard"
 read -r line; echo "$1 $line" >&3
-for wish in "change 111222 580264" "change 493817 123456" "first 580264" "change 493817 580264" "nonsense"; do
+for wish in "change 111222 580264" "change 493817 123456" "first 580264" "change 493817 580264" "off sudo" "off admin" "off kde" "on login"; do
     echo "$wish"
     read -r line && echo "$line" >&3
     read -r line && echo "$line" >&3
@@ -278,8 +278,32 @@ done
 "#;
     fs::write(&window, script).unwrap();
     fs::set_permissions(&window, fs::Permissions::from_mode(0o755)).unwrap();
+    // Stands in for pkexec: does it, is not allowed to, fails.
+    let (pkexec, asked) = (tpm.dir.join("pkexec"), tpm.dir.join("asked"));
+    let script = r#"#!/bin/sh
+echo "$*" >>"$(dirname "$0")/asked"
+echo "words of the program"
+case $3 in sudo) exit 0 ;; admin) exit 126 ;; *) exit 1 ;; esac
+"#;
+    fs::write(&pkexec, script).unwrap();
+    fs::set_permissions(&pkexec, fs::Permissions::from_mode(0o755)).unwrap();
     let own = "/nonexistent".as_ref(); // must not be needed: a PIN is set
-    Settings { own, window: &window, socket: &daemon.socket, uid: me, guide: true }.run().unwrap();
+    let (pkexec, setup) = (pkexec.as_path(), "/nonexistent/setup".as_ref());
+    let settings = Settings {
+        own,
+        window: &window,
+        setup,
+        pkexec,
+        socket: &daemon.socket,
+        uid: me,
+        guide: true,
+    };
+    settings.run().unwrap();
+    let asked = fs::read_to_string(asked).unwrap();
+    assert_eq!(
+        asked,
+        "/nonexistent/setup disable sudo\n/nonexistent/setup disable admin\n/nonexistent/setup disable kde\n"
+    );
 
     let heard = fs::read_to_string(heard).unwrap();
     let lines: Vec<_> = heard.lines().collect();
@@ -291,6 +315,9 @@ done
         r#"{"result":"weak","left":4}"#,
         r#"{"result":"failed","left":0}"#,
         r#"{"result":"ok","left":5}"#,
+        r#"{"result":"ok","left":0}"#,
+        r#"{"result":"cancelled","left":0}"#,
+        r#"{"result":"refused","left":0}"#,
     ];
     assert_eq!(results, expected);
     assert!(!heard.contains("580264"), "a PIN came back");

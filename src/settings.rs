@@ -1,5 +1,6 @@
 //! `linux-pin-tpm settings`: the window that shows the state of the PIN and
-//! changes it; as `welcome`, a guide to the first PIN. The window is a program of its own, spoken to in lines of text.
+//! changes it, and turns its uses on and off; as `welcome`, a guide to the first
+//! PIN. The window is a program of its own, spoken to in lines of text.
 
 use crate::{Op, Pin, Reply, Request, Status, client};
 use std::{
@@ -8,6 +9,7 @@ use std::{
     os::{fd::OwnedFd, unix::net::UnixStream},
     path::Path,
     process::{Command, Stdio},
+    thread::sleep,
     time::Duration,
 };
 use zeroize::Zeroizing;
@@ -15,13 +17,22 @@ use zeroize::Zeroizing;
 enum Wish {
     Change(Pin, Pin),
     First(Pin),
+    /// Ask for the PIN in this place, or no longer.
+    Use(&'static str, bool),
 }
+
+/// Where the PIN can be used, as `setup.sh enable` calls it.
+const PLACES: [&str; 4] = ["kde", "sudo", "admin", "passkey"];
 
 pub struct Settings<'a> {
     /// This program.
     pub own: &'a Path,
     /// The one that shows the window.
     pub window: &'a Path,
+    /// The installed copy of setup.sh. Belongs to root, as it runs as root.
+    pub setup: &'a Path,
+    /// Runs a program as root after asking for the password.
+    pub pkexec: &'a Path,
     pub socket: &'a Path,
     pub uid: u32,
     /// Explain everything first.
@@ -69,6 +80,10 @@ fn parse(line: &str) -> Option<Wish> {
     let wish = match kind {
         "change" => Wish::Change(pin()?, pin()?),
         "first" => Wish::First(pin()?),
+        "on" | "off" => {
+            let place = words.next()?;
+            Wish::Use(PLACES.into_iter().find(|p| *p == place)?, kind == "on")
+        }
         _ => return None,
     };
     words.next().is_none().then_some(wish)
@@ -93,6 +108,7 @@ impl Settings<'_> {
                 Some(Reply { status: Status::NotEnrolled, .. }) => (self.first(&new), 0),
                 _ => ("failed", 0),
             },
+            Wish::Use(place, on) => (self.switch(place, on), 0),
         }
     }
 }
@@ -116,7 +132,7 @@ impl Settings<'_> {
         }
         let set = || -> io::Result<Option<i32>> {
             let (mut ours, stdin) = UnixStream::pair()?;
-            let mut child = Command::new("pkexec")
+            let mut child = Command::new(self.pkexec)
                 .arg(self.own)
                 .args(["set-pin", "--stdin", "--uid", &self.uid.to_string()])
                 .stdin(OwnedFd::from(stdin))
@@ -137,6 +153,30 @@ impl Settings<'_> {
         }
     }
 
+    fn switch(&self, place: &str, on: bool) -> &'static str {
+        let done = Command::new(self.pkexec)
+            .arg(self.setup)
+            .args([if on { "enable" } else { "disable" }, place])
+            .stdin(Stdio::null())
+            // What it says would go into the window's words.
+            .stdout(Stdio::null())
+            .status();
+        match done.map(|status| status.code()) {
+            Ok(Some(0)) => {
+                // The service that was just started needs a moment to show up.
+                for _ in 0..20 {
+                    if in_use(place) == on {
+                        break;
+                    }
+                    sleep(Duration::from_millis(100));
+                }
+                "ok"
+            }
+            Ok(Some(126 | 127)) => "cancelled",
+            _ => "refused",
+        }
+    }
+
     /// One line of JSON. Only our own words go in, so nothing needs escaping.
     fn state(&self) -> String {
         let (uid, guide) = (self.uid, self.guide);
@@ -146,24 +186,23 @@ impl Settings<'_> {
             Some(Reply { status: Status::NotEnrolled, .. }) => ("none", 0),
             _ => ("unknown", 0),
         };
-        let asks = |file: &str| {
-            fs::read_to_string(Path::new("/etc/pam.d").join(file))
-                .is_ok_and(|text| offers_pin(&text))
-        };
-        let uses: Vec<&str> = [
-            ("\"kde\"", asks("kde")),
-            ("\"sudo\"", asks("sudo")),
-            ("\"admin\"", asks("polkit-1")),
-            ("\"passkey\"", Path::new("/run/linux-pin-tpm-uhid/socket").exists()),
-        ]
-        .into_iter()
-        .filter_map(|(name, on)| on.then_some(name))
-        .collect();
+        let uses: Vec<String> =
+            PLACES.into_iter().filter(|p| in_use(p)).map(|p| format!("\"{p}\"")).collect();
         let uses = uses.join(",");
+        let switches = self.setup.exists();
         format!(
-            "{{\"state\":{{\"pin\":\"{pin}\",\"left\":{left},\"uid\":{uid},\"uses\":[{uses}],\"guide\":{guide}}}}}\n"
+            "{{\"state\":{{\"pin\":\"{pin}\",\"left\":{left},\"uid\":{uid},\"uses\":[{uses}],\"switches\":{switches},\"guide\":{guide}}}}}\n"
         )
     }
+}
+
+fn in_use(place: &str) -> bool {
+    let file = match place {
+        "passkey" => return Path::new("/run/linux-pin-tpm-uhid/socket").exists(),
+        "admin" => "polkit-1",
+        other => other,
+    };
+    fs::read_to_string(Path::new("/etc/pam.d").join(file)).is_ok_and(|text| offers_pin(&text))
 }
 
 fn offers_pin(pam: &str) -> bool {
@@ -178,7 +217,13 @@ mod tests {
     fn only_whole_wishes_are_understood() {
         assert!(matches!(parse("change 493817 580264\n"), Some(Wish::Change(..))));
         assert!(matches!(parse("first 493817\n"), Some(Wish::First(_))));
+        assert!(matches!(parse("on kde\n"), Some(Wish::Use("kde", true))));
+        assert!(matches!(parse("off passkey\n"), Some(Wish::Use("passkey", false))));
         for line in [
+            "on\n",
+            "on login\n",
+            "off sudo admin\n",
+            "on --help\n",
             "",
             "\n",
             "change 493817\n",

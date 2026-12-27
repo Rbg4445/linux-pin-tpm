@@ -144,13 +144,32 @@ refuses enable sudo
 setup install || fail "install: $(cat /run/out)"
 [ -e $modules/$MODULE ] || fail "install did not bring the PAM module"
 setup enable sudo || fail "enable: $(cat /run/out)"
+# The copy for the settings window needs neither the source nor its folder.
+again() { (cd / && /usr/local/bin/linux-pin-tpm-setup "$@") >/run/out 2>&1; }
+for what in sudo admin kde passkey; do
+    again disable $what || fail "copy: disable $what: $(cat /run/out)"
+done
+same "the copy"
+for what in passkey kde admin sudo; do
+    again enable $what || fail "copy: enable $what: $(cat /run/out)"
+done
+[ "$(count kde) $(count polkit-1) $(count sudo)" = "1 1 1" ] || fail "the copy did not turn everything on"
+again install && fail "the copy cannot install"
 # Whoever has more turned on keeps it.
 setup install passkey || fail "install passkey again: $(cat /run/out)"
 [ "$(count sudo)" = 1 ] || fail "install passkey turned sudo off"
+[ "$(stat -c %a /usr/local/bin/linux-pin-tpm-setup)" = 755 ] || fail "anyone may change the copy"
 setup uninstall || fail "uninstall: $(cat /run/out)"
 same uninstall
 left=$(find $modules /usr/local /etc/systemd -name '*pin*tpm*')
 [ -z "$left" ] || fail "left behind: $left"
+
+start "languages"
+one=$(awk '/(^|[^a-z])(say|die|tell) "/ && !/\\$/ && gsub(/" "|" \$|"\$bad" "|" >&2/, "&") == 0' setup.sh)
+[ -z "$one" ] || fail "only in one language: $one"
+words() { env -i PATH="$PATH" "$@" bash ./setup.sh 2>&1 | head -n 1; }
+[[ $(words LANG=tr_TR.UTF-8) = kullanım:* ]] || fail "not in Turkish"
+[[ $(words LANG=tr_TR.UTF-8 LC_ALL=C.UTF-8) = usage:* ]] || fail "not in English"
 
 [ $failed = 0 ] && echo "setup.sh: all good"
 exit $failed

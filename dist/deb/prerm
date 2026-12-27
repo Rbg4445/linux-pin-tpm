@@ -1,0 +1,7 @@
+#!/bin/sh
+# PAM must forget the module before its file goes. A line that someone added by
+# hand could lock them out, so then the package stays.
+set -e
+case $1 in
+    remove | deconfigure) linux-pin-tpm-setup off ;;
+esac

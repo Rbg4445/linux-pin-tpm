@@ -10,7 +10,7 @@ mod session;
 
 use ffi::{Pam, PamHandle};
 use libc::{c_char, c_int};
-use linux_pin_tpm_proto::{Op, Pin, Request, Status, client};
+use linux_pin_tpm_proto::{Op, Pin, Request, Status, client, turkish};
 use std::{
     ffi::CStr,
     panic,
@@ -68,15 +68,21 @@ fn authenticate(pam: &Pam, socket: PathBuf) -> c_int {
     if !may_use_pin(pam, &name, uid) {
         return ffi::PAM_IGNORE;
     }
+    // Our box on the lock screen knows the English words and translates them itself.
+    let turkish = pam.item(ffi::PAM_SERVICE).as_deref() != Some(c"kde") && turkish();
+    let say = |english: &'static CStr, other: &'static CStr| if turkish { other } else { english };
     let before = match ask(&socket, Op::Status, uid, None, 2) {
         Some((Status::Ok, left)) => left,
         Some((Status::Blocked, _)) => {
-            pam.error(c"PIN is blocked after too many wrong attempts. Use your password.");
+            pam.error(say(
+                c"PIN is blocked after too many wrong attempts. Use your password.",
+                c"Çok fazla yanlış PIN girildi, PIN engellendi. Şifreni kullan.",
+            ));
             return ffi::PAM_IGNORE;
         }
         _ => return ffi::PAM_IGNORE,
     };
-    let Some(answer) = pam.ask_secret(c"PIN (or password): ") else {
+    let Some(answer) = pam.ask_secret(say(c"PIN (or password): ", c"PIN (veya şifre): ")) else {
         return ffi::PAM_IGNORE;
     };
     let Ok(answer) = CStr::from_bytes_with_nul(&answer) else {
@@ -96,26 +102,38 @@ fn authenticate(pam: &Pam, socket: PathBuf) -> c_int {
             pam.set_flag(GRANTED);
             pam.log(libc::LOG_NOTICE, c"PIN accepted");
             if before < ATTEMPTS {
-                pam.error(c"Wrong PINs were tried before this one. If that was not you, change your password and PIN.");
+                pam.error(say(
+                    c"Wrong PINs were tried before this one. If that was not you, change your password and PIN.",
+                    c"Bundan önce yanlış PIN denendi. Sen değilsen şifreni ve PIN'ini değiştir.",
+                ));
             }
             ffi::PAM_SUCCESS
         }
         Some((Status::WrongPin, left)) => {
             pam.log(libc::LOG_NOTICE, c"wrong PIN");
             pam.error(match left {
-                0 => c"Wrong PIN. It is now blocked; use your password.",
-                1 => c"Wrong PIN, 1 attempt left.",
-                2 => c"Wrong PIN, 2 attempts left.",
-                _ => c"Wrong PIN.",
+                0 => say(
+                    c"Wrong PIN. It is now blocked; use your password.",
+                    c"PIN yanlış ve engellendi. Şifreni kullan.",
+                ),
+                1 => say(c"Wrong PIN, 1 attempt left.", c"PIN yanlış, 1 deneme hakkın kaldı."),
+                2 => say(c"Wrong PIN, 2 attempts left.", c"PIN yanlış, 2 deneme hakkın kaldı."),
+                _ => say(c"Wrong PIN.", c"PIN yanlış."),
             });
             ffi::PAM_AUTH_ERR
         }
         Some((Status::WrongTpm, _)) => {
-            pam.error(c"The TPM has changed since the PIN was set. Use your password, then set a new PIN.");
+            pam.error(say(
+                c"The TPM has changed since the PIN was set. Use your password, then set a new PIN.",
+                c"PIN belirlendikten sonra TPM değişmiş. Şifreni kullan, sonra yeni PIN belirle.",
+            ));
             ffi::PAM_IGNORE
         }
         _ => {
-            pam.error(c"The PIN cannot be checked right now. Use your password.");
+            pam.error(say(
+                c"The PIN cannot be checked right now. Use your password.",
+                c"PIN şu an denetlenemiyor. Şifreni kullan.",
+            ));
             ffi::PAM_IGNORE
         }
     }

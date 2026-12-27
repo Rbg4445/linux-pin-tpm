@@ -1,4 +1,4 @@
-use linux_pin_tpm::{Op, Pin, Reply, Request, Status, client, settings::Settings};
+use linux_pin_tpm::{Op, Pin, Reply, Request, Status, client, settings::Settings, turkish};
 use rustix::process::{DumpableBehavior, set_dumpable_behavior};
 use std::{
     env,
@@ -27,6 +27,30 @@ usage: linux-pin-tpm <set-pin|verify|status|reset|remove> [--uid UID] [--stdin] 
 --socket daemon to talk to, for testing
 --stdin  read PINs from standard input, one per line, instead of prompting
 exit codes: 0 ok, 1 wrong PIN, 2 blocked or locked, 3 anything else";
+
+const KULLANIM: &str = "\
+kullanım: linux-pin-tpm <set-pin|verify|status|reset|remove> [--uid UID] [--stdin] [--socket YOL]
+          linux-pin-tpm welcome | settings | watch
+          linux-pin-tpm --version
+
+  set-pin  PIN belirle veya değiştir (ilk kez ve başkası için root olarak)
+  verify   PIN'i denetle
+  status   PIN var mı, kaç deneme hakkı kaldı göster
+  reset    çok fazla yanlış PIN'den sonra denemelere yeniden izin ver (root)
+  remove   PIN'i sil (root)
+  welcome  ilk PIN için rehber penceresini aç
+  settings PIN'i görmek ve değiştirmek için pencere aç
+  watch    yanlış PIN'lerden sonra masaüstünde haber ver; arka planda çalışır
+
+--uid    komutu çalıştıranın yerine bu hesap (root)
+--socket konuşulacak servis, denemeler için
+--stdin  PIN'leri sormak yerine standart girdiden oku, her satırda bir tane
+çıkış kodları: 0 tamam, 1 yanlış PIN, 2 engelli, 3 diğer her şey";
+
+/// The words in the user's language.
+fn say<'a>(english: &'a str, other: &'a str) -> &'a str {
+    if turkish() { other } else { english }
+}
 
 fn main() -> ExitCode {
     let caller = rustix::process::getuid().as_raw();
@@ -67,13 +91,13 @@ fn main() -> ExitCode {
         }
     }
     let Some(op) = op else {
-        eprintln!("{USAGE}");
+        eprintln!("{}", say(USAGE, KULLANIM));
         return ExitCode::from(3);
     };
     match run(op, uid, caller == 0, stdin, &socket) {
         Ok(reply) => report(op, reply),
         Err(e) => {
-            eprintln!("error: {e}");
+            eprintln!("{}: {e}", say("error", "hata"));
             ExitCode::from(3)
         }
     }
@@ -91,27 +115,36 @@ fn run(op: Op, uid: u32, root: bool, stdin: bool, socket: &str) -> Result<Reply,
     }
     // Setting a PIN waits for the disk; checking one must not keep anyone waiting.
     let timeout = Duration::from_secs(if op == Op::SetPin { 30 } else { 5 });
-    client::call(socket.as_ref(), &req, timeout)
-        .map_err(|e| format!("cannot reach the daemon at {socket}: {e}").into())
+    client::call(socket.as_ref(), &req, timeout).map_err(|e| {
+        format!("{} ({socket}): {e}", say("cannot reach the daemon", "servise ulaşılamıyor")).into()
+    })
 }
 
 fn settings(uid: u32, guide: bool) -> ExitCode {
     let open = || -> Result<(), Box<dyn Error>> {
         if uid == 0 {
-            return Err("root has no PIN; run this as your normal user".into());
+            return Err(say(
+                "root has no PIN; run this as your normal user",
+                "root için PIN olmaz; bunu normal kullanıcınla çalıştır",
+            )
+            .into());
         }
         set_dumpable_behavior(DumpableBehavior::NotDumpable)?;
         let own = env::current_exe()?;
         let window = own.with_file_name("linux-pin-tpm-dialog");
         let socket = client::DEFAULT_SOCKET.as_ref();
-        Settings { own: &own, window: &window, socket, uid, guide }
+        let setup = own.with_file_name("linux-pin-tpm-setup");
+        let pkexec = "pkexec".as_ref();
+        Settings { own: &own, window: &window, setup: &setup, pkexec, socket, uid, guide }
             .run()
-            .map_err(|e| format!("cannot open {}: {e}", window.display()).into())
+            .map_err(|e| {
+                format!("{} {}: {e}", say("cannot open", "açılamadı:"), window.display()).into()
+            })
     };
     match open() {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
-            eprintln!("error: {e}");
+            eprintln!("{}: {e}", say("error", "hata"));
             ExitCode::from(3)
         }
     }
@@ -135,14 +168,10 @@ fn watch(uid: u32) -> ! {
 }
 
 fn notify(wrong: u32) -> bool {
-    let language = ["LC_ALL", "LC_MESSAGES", "LANG"]
-        .iter()
-        .find_map(|name| env::var(name).ok().filter(|v| !v.is_empty()))
-        .unwrap_or_default();
-    let (title, text) = if language.starts_with("tr") {
+    let (title, text) = if turkish() {
         (
             format!("{wrong} kez yanlış PIN girildi"),
-            "Bunu yapan siz değilseniz şifrenizi ve PIN'inizi değiştirin.",
+            "Bunu yapan sen değilsen şifreni ve PIN'ini değiştir.",
         )
     } else {
         (
@@ -163,20 +192,27 @@ fn notify(wrong: u32) -> bool {
 
 fn read_pin(prompt: &str, stdin: bool) -> Result<Pin, Box<dyn Error>> {
     if !stdin {
-        return Ok(Pin::new(rpassword::prompt_password(prompt)?)?);
+        return pin(rpassword::prompt_password(prompt)?);
     }
     let mut line = String::with_capacity(64);
     io::stdin().read_line(&mut line)?;
     while line.ends_with(['\n', '\r']) {
         line.pop();
     }
-    Ok(Pin::new(line)?)
+    pin(line)
+}
+
+fn pin(raw: String) -> Result<Pin, Box<dyn Error>> {
+    Pin::new(raw).map_err(|e| match turkish() {
+        true => "PIN 6-12 rakam olmalı".into(),
+        false => e.into(),
+    })
 }
 
 fn choose_pin() -> Result<Pin, Box<dyn Error>> {
-    let pin = read_pin("New PIN: ", false)?;
-    if !pin.matches(&read_pin("Repeat new PIN: ", false)?) {
-        return Err("the PINs do not match".into());
+    let pin = read_pin(say("New PIN: ", "Yeni PIN: "), false)?;
+    if !pin.matches(&read_pin(say("Repeat new PIN: ", "Yeni PIN, tekrar: "), false)?) {
+        return Err(say("the PINs do not match", "PIN'ler aynı değil").into());
     }
     Ok(pin)
 }
@@ -184,33 +220,48 @@ fn choose_pin() -> Result<Pin, Box<dyn Error>> {
 fn report(op: Op, reply: Reply) -> ExitCode {
     let left = reply.attempts_left;
     let (code, text) = match (reply.status, op) {
-        (Status::Ok, Op::Verify) => (0, "PIN accepted".into()),
+        (Status::Ok, Op::Verify) => (0, say("PIN accepted", "PIN doğru").into()),
         (Status::Ok, Op::SetPin) => (
             0,
-            "PIN set\nIf your password is also just 6 to 12 digits, leave the PIN empty before typing it."
-                .into(),
+            say(
+                "PIN set\nIf your password is also just 6 to 12 digits, leave the PIN empty before typing it.",
+                "PIN belirlendi\nŞifren de yalnızca 6-12 rakamsa, onu yazmadan önce PIN'i boş geç.",
+            )
+            .into(),
         ),
-        (Status::Ok, Op::Status) => (0, format!("PIN is set, {left} attempts left")),
-        (Status::Ok, Op::Reset) => (0, "failed attempts cleared".into()),
-        (Status::Ok, Op::Remove) => (0, "PIN removed".into()),
+        (Status::Ok, Op::Status) => (0, if turkish() {
+            format!("PIN var, {left} deneme hakkın kaldı")
+        } else {
+            format!("PIN is set, {left} attempts left")
+        }),
+        (Status::Ok, Op::Reset) => (0, say("failed attempts cleared", "yanlış denemeler sıfırlandı").into()),
+        (Status::Ok, Op::Remove) => (0, say("PIN removed", "PIN silindi").into()),
         (Status::Ok, Op::PasskeyCreate | Op::PasskeySign | Op::WrongPins) => unreachable!("never sent from here"),
-        (Status::WrongPin, _) => (1, format!("wrong PIN, {left} attempts left")),
-        (Status::Blocked, _) => (2, "too many wrong PINs; use your password for now".into()),
+        (Status::WrongPin, _) => (1, if turkish() {
+            format!("PIN yanlış, {left} deneme hakkın kaldı")
+        } else {
+            format!("wrong PIN, {left} attempts left")
+        }),
+        (Status::Blocked, _) => (2, say("too many wrong PINs; use your password for now", "çok fazla yanlış PIN girildi; şimdilik şifreni kullan").into()),
         (Status::TpmLocked, _) => {
-            (2, "the TPM allows no more attempts for now; use your password".into())
+            (2, say("the TPM allows no more attempts for now; use your password", "TPM şimdilik denemeye izin vermiyor; şifreni kullan").into())
         }
-        (Status::NotEnrolled, _) => (3, "no PIN is set".into()),
-        (Status::Denied, _) => (3, "not allowed; run as root".into()),
-        (Status::Invalid, _) => (3, "invalid request".into()),
-        (Status::WeakPin, _) => (3, "that PIN is too easy to guess".into()),
+        (Status::NotEnrolled, _) => (3, say("no PIN is set", "PIN belirlenmemiş").into()),
+        (Status::Denied, _) => (3, say("not allowed; run as root", "izin yok; root olarak çalıştır").into()),
+        (Status::Invalid, _) => (3, say("invalid request", "geçersiz istek").into()),
+        (Status::WeakPin, _) => (3, say("that PIN is too easy to guess", "bu PIN kolay tahmin edilir").into()),
         (Status::WrongTpm, _) => (
             3,
-            "this is not the TPM the PIN was set on, or it was reset. As root, remove the PIN \
-             and set it again; its passkeys are gone"
-                .into(),
+            say(
+                "this is not the TPM the PIN was set on, or it was reset. As root, remove the PIN \
+                 and set it again; its passkeys are gone",
+                "PIN bu TPM'de belirlenmemiş ya da TPM sıfırlanmış. Root olarak PIN'i silip \
+                 yeniden belirle; passkey'leri kayboldu",
+            )
+            .into(),
         ),
-        (Status::StalePasskey, _) => (3, "that passkey belongs to a PIN that is gone".into()),
-        (Status::Failed, _) => (3, "the daemon hit an error; see its log".into()),
+        (Status::StalePasskey, _) => (3, say("that passkey belongs to a PIN that is gone", "bu passkey artık olmayan bir PIN'e ait").into()),
+        (Status::Failed, _) => (3, say("the daemon hit an error; see its log", "serviste hata oldu; günlüğüne bak").into()),
     };
     if code == 0 {
         println!("{text}")

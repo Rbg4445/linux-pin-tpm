@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
-// Shows the state of the PIN and changes it; right after installing, as a guide.
+// Shows the state of the PIN, changes it and turns its uses on and off; right
+// after installing, as a guide.
 // `bridge.message` holds what `linux-pin-tpm settings` says, as JSON;
 // `bridge.answer` goes back to it.
 import QtQuick
@@ -9,7 +10,8 @@ Window {
     id: win
 
     property string page: "" // welcome, home, change, first, waiting, forgot
-    property var state: ({ pin: "unknown", left: 0, uses: [], uid: 0, guide: false })
+    property var state: ({ pin: "unknown", left: 0, uses: [], switches: false, uid: 0, guide: false })
+    property string busy // the place that is being turned on or off
     property string note
     property bool good: false
     readonly property bool guide: state.guide
@@ -51,6 +53,24 @@ Window {
         bridge.answer = text
     }
     property string returnTo
+    function flip(place: string) {
+        if (busy !== "") return
+        note = ""
+        busy = place
+        bridge.answer = (state.uses.includes(place) ? "off " : "on ") + place
+    }
+    function flipped(result: string) {
+        const place = busy, on = state.uses.includes(place)
+        busy = ""
+        good = result === "ok"
+        note = result === "cancelled" ? theme.say("Not allowed, so nothing was changed.", "İzin verilmedi, hiçbir şey değişmedi.")
+            : !good ? theme.say("That did not work. If PinGuin was set up only for websites, run ./setup.sh install first.",
+                               "Olmadı. PinGuin yalnızca siteler için kurulduysa önce ./setup.sh install çalıştır.")
+            : on && (place === "kde" || place === "passkey") ? theme.say("On. Log out and in again to see it.", "Açıldı. Görmek için oturumu kapatıp yeniden aç.")
+            : on ? theme.say("On from now on.", "Açıldı, hemen geçerli.")
+            : place === "passkey" ? theme.say("Off. Your passkeys are kept.", "Kapatıldı. Passkey'lerin silinmedi.")
+            : theme.say("Off. Only your password works there.", "Kapatıldı. Orada yalnızca şifren geçerli.")
+    }
     function back() { open(guide && page === "first" ? "welcome" : "home") }
     function fail(text: string, field: var) { good = false; note = text; field.clear(); field.take() }
 
@@ -60,6 +80,7 @@ Window {
             if (page === "") open(state.guide ? "welcome" : "home")
             return
         }
+        if (busy !== "") { flipped(message.result); return }
         const left = message.left
         const problem = {
             wrong: theme.say("The current PIN is wrong. " + left + (left === 1 ? " attempt left." : " attempts left."),
@@ -174,8 +195,14 @@ Window {
                         width: parent.width; height: 38
                         Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: theme.line; opacity: 0.6 }
                         Label { look: theme; anchors.verticalCenter: parent.verticalCenter; text: place.modelData[1] }
-                        Label {
+                        Toggle {
                             look: theme; anchors { right: parent.right; verticalCenter: parent.verticalCenter }
+                            visible: win.state.switches; enabled: win.busy === ""
+                            name: place.modelData[1]; on: place.on
+                            onClicked: win.flip(place.modelData[0])
+                        }
+                        Label {
+                            look: theme; anchors { right: parent.right; rightMargin: win.state.switches ? 56 : 0; verticalCenter: parent.verticalCenter }
                             font.bold: place.on; color: place.on ? theme.good : theme.dim
                             text: place.on ? theme.say("On", "Açık") : theme.say("Off", "Kapalı")
                         }
@@ -184,7 +211,9 @@ Window {
             }
             Label {
                 look: theme; y: 186; width: parent.width; wrapMode: Text.WordWrap; font.pixelSize: 13; color: theme.dim
-                text: theme.say("To turn one on or off, use PinGuin's setup program in a terminal.",
+                text: win.busy !== "" ? theme.say("Confirm in the window that opens.", "Açılan pencerede onayla.")
+                    : win.state.switches ? theme.say("The password of this computer keeps working, on or off.", "Bu bilgisayarın şifresi her durumda çalışmaya devam eder.")
+                    : theme.say("To turn one on or off, use PinGuin's setup program in a terminal.",
                                "Açıp kapatmak için terminalde PinGuin'in kurulum programını kullan.")
             }
             Label {
@@ -245,7 +274,7 @@ Window {
 
     Link {
         visible: win.page === "home" && !win.guide && (win.state.pin === "set" || win.state.pin === "blocked")
-        look: theme; x: panel.x; y: 437
+        look: theme; x: panel.x; y: 437; enabled: win.busy === ""
         text: theme.say("I forgot my PIN", "PIN'imi unuttum")
         onClicked: win.open("forgot")
     }
@@ -265,7 +294,7 @@ Window {
                 : win.page !== "home" ? "" : win.guide && win.state.pin !== "none" ? "close"
                 : ({ none: "first", set: "change" })[win.state.pin] ?? "close"
             look: theme; primary: true; visible: job !== ""
-            enabled: job !== "save" || (win.form && win.ready)
+            enabled: win.busy === "" && (job !== "save" || (win.form && win.ready))
             text: ({
                 save: theme.say("Save", "Kaydet"), close: theme.say("OK", "Tamam"),
                 first: win.page === "welcome" ? theme.say("Continue", "Devam") : theme.say("Set a PIN", "PIN belirle"),

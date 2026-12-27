@@ -116,4 +116,4 @@
 
 ![The project in numbers. Counted anew every day, by a program.](en/section-numbers.svg)
 
-![Wanted: other computers. One chip has been tried so far. Yours would be the second.](en/section-join.svg)
+![Wanted: other computers. Two have been tried so far. Yours could be the third.](en/section-join.svg)

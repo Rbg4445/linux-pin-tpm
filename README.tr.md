@@ -24,7 +24,7 @@ doğrular, şifren yedekte kalır. Komutların ve dosyaların adı, projenin ilk
 
 > [!WARNING]
 > **Deneysel bir projedir. Şifreyle girişi kapatmayın.** Gerçek TPM çipinde
-> şimdilik [tek bir bilgisayarda](#gerçek-çipte-deneme) denendi. KDE kilit ekranındaki PIN
+> şimdilik [bizim tek bir bilgisayarımızda denendi, bir kullanıcı da ikincisini bildirdi](#gerçek-çipte-deneme). KDE kilit ekranındaki PIN
 > kutusu yalnızca Plasma 6.8.4 ile denendi. Kod
 > Claude (yapay zekâ) yardımıyla yazıldı, bağımsız bir uzman henüz incelemedi.
 >
@@ -215,11 +215,16 @@ normal kilit ekranı kalır. Deneme: `kde/test/run.sh`
 | Yanlış PIN'den sonra masaüstü bildirimi | ✅ |
 | 5 yanlıştan sonraki engel, kaldırma, rehber ve ayar penceresi | Bu çipte henüz denenmedi |
 
-Tek bir bilgisayar, başka çiplerde de çalışacağını göstermez.
+**Bir kullanıcının bildirdiği:** [glzd](https://github.com/Rbg4445/linux-pin-tpm/issues/4), Windows 11'in yanında Ubuntu 26.04 kurulu bir
+ASUS ProArt P16'da (RTX Spark N1X) denedi. Kusursuz çalıştığını, Windows Hello ile de
+sorun çıkmadığını yazıyor. Denediği, 0.7.0'dan önceki bir sürümdü; sonra kendi
+değişikliklerini ekledi. Bunu biz doğrulamadık, TPM çipinin modeli de henüz belli değil.
+
+İki bilgisayar, başka çiplerde de çalışacağını göstermez.
 
 ## Katkı
 
-![Başka bilgisayarlar aranıyor. Şimdiye kadar tek çipte denendi. İkincisi seninki olabilir.](docs/tr/section-join.svg)
+![Başka bilgisayarlar aranıyor. Şimdiye kadar ikisinde denendi. Üçüncüsü seninki olabilir.](docs/tr/section-join.svg)
 
 En çok başka TPM çiplerinde deneyecek ve kodu inceleyecek kişilere ihtiyaç var:
 [CONTRIBUTING.md](CONTRIBUTING.md) (İngilizce). Kod ve belgeler Claude (yapay zekâ)

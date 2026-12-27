@@ -116,4 +116,4 @@
 
 ![Sayılarla proje. Bir program her gün yeniden sayar.](tr/section-numbers.svg)
 
-![Başka bilgisayarlar aranıyor. Şimdiye kadar tek çipte denendi. İkincisi seninki olabilir.](tr/section-join.svg)
+![Başka bilgisayarlar aranıyor. Şimdiye kadar ikisinde denendi. Üçüncüsü seninki olabilir.](tr/section-join.svg)

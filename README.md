@@ -24,7 +24,7 @@ All 50 pictures: [gallery](docs/gallery.md)
 
 > [!WARNING]
 > **Experimental. Keep your password login.** So far it has run on a real
-> TPM chip in [one computer](#tried-on-a-real-chip). Its PIN box for the KDE lock
+> TPM chip in [one computer of ours, and one user reports a second](#tried-on-a-real-chip). Its PIN box for the KDE lock
 > screen has only been tried with Plasma 6.8.4. No independent expert has reviewed
 > the code, which was written with the help of Claude, an AI.
 >
@@ -32,7 +32,7 @@ All 50 pictures: [gallery](docs/gallery.md)
 > not liable for any damage, such as lost data, being locked out or a break-in, as
 > far as the law allows. See the [license](#license).
 
-![Wanted: other computers. One chip has been tried so far. Yours would be the second.](docs/en/section-join.svg)
+![Wanted: other computers. Two have been tried so far. Yours could be the third.](docs/en/section-join.svg)
 
 **Wanted: people to test it on real hardware and to review the code.** See
 [CONTRIBUTING.md](CONTRIBUTING.md).
@@ -214,7 +214,12 @@ CachyOS, Plasma 6.8.4:
 | The message on the desktop after a wrong PIN | ✅ |
 | The block after 5 wrong PINs, uninstalling, the guide and the settings window | Not yet tried on this chip |
 
-One computer does not show that it works on other chips.
+**Reported by a user:** [glzd](https://github.com/Rbg4445/linux-pin-tpm/issues/4) ran it on an ASUS ProArt P16 (RTX Spark N1X) with
+Ubuntu 26.04 next to Windows 11, and writes that it worked perfectly, also alongside
+Windows Hello. That was a version from before 0.7.0, later with changes of their own. We
+have not checked it ourselves, and the TPM chip is not known yet.
+
+Two computers do not show that it works on other chips.
 
 ## Passkeys (first version)
 

@@ -213,7 +213,7 @@ EN = {
     "section-security": banner("penguin", ("What it stops, and what it does not", "We would rather tell you than have you find out.")),
     "section-tests": banner("check", ("Tested without touching your system", "Every test brings a simulated TPM of its own.")),
     "section-numbers": banner("chart", ("The project in numbers", "Counted anew every day, by a program.")),
-    "section-join": banner("people", ("Wanted: other computers", "One chip has been tried so far. Yours would be the second.")),
+    "section-join": banner("people", ("Wanted: other computers", "Two have been tried so far. Yours could be the third.")),
     "how-it-works": flow([
         ("Lock screen, sudo", "you type|the PIN"), ("PAM module", "checks who is asking|and from where"),
         ("PIN daemon", "counts the attempts|and asks the chip"), ("TPM chip", "signs only with|the right PIN"),
@@ -262,7 +262,7 @@ TR = {
     "section-security": banner("penguin", ("Neyi durdurur, neyi durdurmaz", "Kendin fark etmeden önce biz söyleyelim.")),
     "section-tests": banner("check", ("Sistemine dokunmadan denenir", "Her test kendi sanal TPM'ini getirir.")),
     "section-numbers": banner("chart", ("Sayılarla proje", "Bir program her gün yeniden sayar.")),
-    "section-join": banner("people", ("Başka bilgisayarlar aranıyor", "Şimdiye kadar tek çipte denendi. İkincisi seninki olabilir.")),
+    "section-join": banner("people", ("Başka bilgisayarlar aranıyor", "Şimdiye kadar ikisinde denendi. Üçüncüsü seninki olabilir.")),
     "how-it-works": flow([
         ("Kilit ekranı, sudo", "PIN'i|yazarsın"), ("PAM modülü", "kimin, nereden|sorduğuna bakar"),
         ("PIN servisi", "denemeleri sayar|ve çipe sorar"), ("TPM çipi", "yalnızca doğru|PIN ile imzalar"),

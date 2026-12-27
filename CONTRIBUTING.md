@@ -25,9 +25,8 @@ This is what the project needs most: so far it has run on only one real chip.
 
 **Report** in an issue what worked, what did not and how long a PIN took, with:
 
-- distribution, Plasma version, computer model
-- the TPM: `sudo tpm2_getcap properties-fixed | grep -A2 -E 'MANUFACTURER|FIRMWARE'`
-- if something failed: `journalctl -u linux-pin-tpmd -b`
+- the output of `./setup.sh report`: versions, computer model, TPM, the daemon's log
+- how you use the TPM otherwise, for example for disk encryption
 
 Read the output before you post it, and never post your PIN or password.
 
@@ -49,6 +48,7 @@ Report holes as described there, not in a public issue.
 
 - `cargo fmt --all --check` and `cargo test --workspace`
   must pass. The tests need `swtpm`, not a TPM, and must not run as root.
+- Changes to `setup.sh`: `tests/setup.sh`, which works on copies of PAM files.
 - Changes to the PIN box: `kde/test/run.sh` (needs Plasma 6 and `qmltestrunner`).
 - A fix for a bug comes with a test that fails without it.
 - If you used an AI, say so, and send only what you understand and have tested.

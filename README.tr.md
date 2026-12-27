@@ -62,6 +62,7 @@ Gerekenler: TPM 2.0, Rust 1.85, Arch/CachyOS'ta `tpm2-tss`. Depoyu indirip için
     ./setup.sh enable sudo   # isterseniz sudo'da da
     ./setup.sh enable admin  # masaüstünün yönetici izni pencerelerinde de (polkit)
     ./setup.sh status
+    ./setup.sh report        # hata bildirirken yapıştırılacak bilgiler
     ./setup.sh uninstall     # her şeyi geri alır, PIN'leri siler
 
 Güncellemek için `install`'ı yeniden çalıştırın. PIN kutusu bir sonraki oturum

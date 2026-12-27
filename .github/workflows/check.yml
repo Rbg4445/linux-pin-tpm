@@ -29,6 +29,8 @@ jobs:
         env:
           TSS2_LOG: all+none
       - run: cargo clippy --locked --workspace --all-targets -- -D warnings
+      # On copies of PAM files, in a namespace of its own.
+      - run: cargo build --locked -p pam-linux-pin-tpm && sudo tests/setup.sh
 
   advisories:
     runs-on: ubuntu-24.04

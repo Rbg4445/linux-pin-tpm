@@ -48,6 +48,7 @@ usage: linux-pin-tpm-setup <command>
   off                 turn everything off but keep the PINs
   uninstall           turn everything off and delete all PINs
   status              show what is in use
+  report              print what a bug report needs; no names, no PINs
 
 Your password keeps working everywhere.
 USAGE
@@ -63,6 +64,7 @@ usage: ./setup.sh <command>
   disable passkey     stop that; the passkeys stay in ~/.local/share/linux-pin-tpm
   uninstall           undo everything and delete all PINs
   status              show what is in use
+  report              print what a bug report needs; no names, no PINs
 
 Your password keeps working everywhere.
 USAGE
@@ -95,11 +97,17 @@ put() {
 
 pam_file() {
     case $1 in
-        sudo | kde) echo "/etc/pam.d/$1" ;;
+        sudo | sudo-i | kde) echo "/etc/pam.d/$1" ;;
         # The windows that ask before a program may act as administrator.
         admin) echo /etc/pam.d/polkit-1 ;;
         *) usage ;;
     esac
+}
+
+# Debian and Ubuntu have a file of its own for sudo -i. Elsewhere it does not exist
+# or includes the one for sudo.
+own_sudo_i() {
+    [ -e /etc/pam.d/sudo-i ] && ! grep -qE '^[^#]*(include|substack)[[:space:]]+sudo([[:space:]]|$)' /etc/pam.d/sudo-i
 }
 
 enabled() { grep -qsF "$MODULE" "$(pam_file "$1")"; }
@@ -269,6 +277,7 @@ do_install() {
 do_off() {
     disable_passkey
     disable sudo
+    disable sudo-i
     disable admin
     disable kde
     # A "required" line someone added by hand would lock them out.
@@ -307,7 +316,20 @@ do_status() {
         enabled $service && say "$service: PIN or password" || say "$service: password only"
     done
     systemctl is-active --quiet linux-pin-tpm-uhid && say "passkeys: offered to browsers" || say "passkeys: off"
-    [ ! -x $BIN/linux-pin-tpm ] || $BIN/linux-pin-tpm status || true
+    [ ! -x $BIN/linux-pin-tpm ] || $BIN/linux-pin-tpm status --uid "${SUDO_UID:-$(id -u)}" || true
+}
+
+do_report() {
+    local vendor=/sys/class/dmi/id
+    echo "linux-pin-tpm: $($BIN/linux-pin-tpm --version 2>/dev/null || echo unknown version)"
+    echo "system: $(. /etc/os-release; echo "$PRETTY_NAME"), Linux $(uname -r)"
+    echo "computer: $(cat $vendor/sys_vendor $vendor/product_name 2>/dev/null | paste -sd ' ')"
+    echo "plasma: $(plasmashell --version 2>/dev/null | cut -d ' ' -f 2 || true)"
+    echo "polkit: $(pkexec --version 2>/dev/null || true)"
+    echo "tpm: $(TSS2_LOG=all+none $BIN/linux-pin-tpmd --show-tpm 2>&1 | head -n 2 | paste -sd ';' || true)"
+    do_status
+    echo "log since the last start:"
+    journalctl -b -u linux-pin-tpmd -u linux-pin-tpm-uhid -o cat --no-pager 2>/dev/null | tail -n 20 || true
 }
 
 [ $PACKAGED = yes ] || cd "$(dirname "$(readlink -f "$0")")"
@@ -315,7 +337,8 @@ command=${1:-}
 case $command in
     install | uninstall | off) [ $# = 1 ] || usage ;;
     enable | disable) [ $# = 2 ] || usage; [ "$2" = passkey ] || pam_file "$2" >/dev/null ;;
-    status) do_status; exit ;;
+    status) [ $# = 1 ] || usage; do_status; exit ;;
+    report) [ $# = 1 ] || usage ;;
     *) usage ;;
 esac
 
@@ -335,6 +358,10 @@ umask 022
 exec 9>/run/linux-pin-tpm-setup.lock
 flock -n 9 || die "setup.sh is already running"
 case $command in
-    install | uninstall | off) "do_$command" ;;
-    *) if [ "$2" = passkey ]; then "${command}_passkey"; else "$command" "$2"; fi ;;
+    install | uninstall | off | report) "do_$command" ;;
+    *)
+        if [ "$2" = passkey ]; then "${command}_passkey"; else "$command" "$2"; fi
+        [ "$command $2" != "enable sudo" ] || ! own_sudo_i || enable sudo-i
+        [ "$command $2" != "disable sudo" ] || disable sudo-i
+        ;;
 esac

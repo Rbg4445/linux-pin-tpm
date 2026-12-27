@@ -68,6 +68,7 @@ repository, then run in it:
     ./setup.sh enable sudo   # for sudo too, if you like
     ./setup.sh enable admin  # and for the desktop's administrator windows (polkit)
     ./setup.sh status
+    ./setup.sh report        # what to paste into a bug report
     ./setup.sh uninstall     # undoes everything
 
 Run `install` again to update. The PIN box appears after you next log in. The

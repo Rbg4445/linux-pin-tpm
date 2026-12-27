@@ -37,6 +37,15 @@ fn right_pin_passes_and_wrong_pin_is_counted() {
 }
 
 #[test]
+fn chip_is_described_without_touching_the_counter() {
+    let tpm = Swtpm::start();
+    let mut engine = tpm.engine();
+    let chip = engine.chip().unwrap();
+    assert!(chip.starts_with("IBM ") && chip.contains(", firmware "), "{chip}");
+    assert_eq!(engine.lockout_status().unwrap().failed_attempts, 0);
+}
+
+#[test]
 fn repeated_use_does_not_leak_tpm_slots() {
     let tpm = Swtpm::start();
     let mut engine = tpm.engine();

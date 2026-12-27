@@ -4,6 +4,7 @@ use std::{error::Error, io, process::ExitCode, time::Duration};
 
 const USAGE: &str = "\
 usage: linux-pin-tpm <set-pin|verify|status|reset|remove> [--uid UID] [--stdin] [--socket PATH]
+       linux-pin-tpm --version
 
   set-pin  set or change the PIN (the first time, and for others, as root)
   verify   check the PIN
@@ -21,6 +22,10 @@ fn main() -> ExitCode {
     let (mut op, mut uid, mut stdin) = (None, caller, false);
     // Not from the environment: that could send root's PIN entry elsewhere.
     let mut socket = client::DEFAULT_SOCKET.to_string();
+    if std::env::args().skip(1).eq(["--version"]) {
+        println!("{}", env!("CARGO_PKG_VERSION"));
+        return ExitCode::SUCCESS;
+    }
     let mut args = std::env::args().skip(1);
     while let Some(arg) = args.next() {
         let ok = match arg.as_str() {
@@ -115,7 +120,8 @@ fn report(op: Op, reply: Reply) -> ExitCode {
         (Status::WeakPin, _) => (3, "that PIN is too easy to guess".into()),
         (Status::WrongTpm, _) => (
             3,
-            "this is not the TPM the PIN was set on; as root, remove the PIN and set it again"
+            "this is not the TPM the PIN was set on, or it was reset. As root, remove the PIN \
+             and set it again; its passkeys are gone"
                 .into(),
         ),
         (Status::StalePasskey, _) => (3, "that passkey belongs to a PIN that is gone".into()),

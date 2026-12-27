@@ -240,6 +240,20 @@ impl Engine {
         })
     }
 
+    /// The maker and firmware version, for bug reports. Nothing that identifies
+    /// this one chip.
+    pub fn chip(&mut self) -> Result<String> {
+        let mut text = |tag| Ok::<_, Error>(printable(self.property(tag)?));
+        let maker = text(PropertyTag::Manufacturer)?;
+        let model = text(PropertyTag::VendorString1)? + &text(PropertyTag::VendorString2)?;
+        let (high, low) = (
+            self.property(PropertyTag::FirmwareVersion1)?,
+            self.property(PropertyTag::FirmwareVersion2)?,
+        );
+        let (a, b, c, d) = (high >> 16, high & 0xffff, low >> 16, low & 0xffff);
+        Ok(format!("{} {}, firmware {a}.{b}.{c}.{d}", maker.trim(), model.trim()))
+    }
+
     // Not `Context::get_tpm_property`: it caches, and the counter changes.
     fn property(&mut self, tag: PropertyTag) -> Result<u32> {
         let (data, _) = self.ctx.get_capability(CapabilityType::TpmProperties, tag.into(), 1)?;
@@ -248,7 +262,7 @@ impl Engine {
                 return Ok(found.value());
             }
         }
-        Err(Error::Io(std::io::Error::other("TPM did not report a lockout property")))
+        Err(Error::Io(std::io::Error::other("the TPM did not report a property")))
     }
 
     /// Runs `f` with the storage parent loaded and an HMAC session active.
@@ -441,6 +455,12 @@ fn is_valid(key: &VerifyingKey, digest: &[u8], signature: &Signature) -> bool {
     P256Signature::from_scalars(r, s).is_ok_and(|s| key.verify_prehash(digest, &s).is_ok())
 }
 
+/// Four characters packed into a number. The TPM could send anything, and this
+/// ends up in a terminal.
+fn printable(packed: u32) -> String {
+    packed.to_be_bytes().into_iter().filter(|b| (b' '..=b'~').contains(b)).map(char::from).collect()
+}
+
 /// Storage key derived from the owner seed: the same on every call.
 fn parent_template() -> Result<Public> {
     let attributes = ObjectAttributesBuilder::new()
@@ -474,6 +494,12 @@ mod tests {
     use super::*;
     use p256::ecdsa::{SigningKey, signature::hazmat::PrehashSigner};
     use tss_esapi::structures::{EccParameter, EccSignature};
+
+    #[test]
+    fn names_from_the_tpm_cannot_control_the_terminal() {
+        assert_eq!(printable(u32::from_be_bytes(*b"IBM\0")), "IBM");
+        assert_eq!(printable(u32::from_be_bytes(*b"\x1b[2J")), "[2J");
+    }
 
     fn as_tpm(signature: &P256Signature) -> Signature {
         let part = |n: &[u8]| {

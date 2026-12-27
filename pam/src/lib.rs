@@ -110,6 +110,10 @@ fn authenticate(pam: &Pam, socket: PathBuf) -> c_int {
             });
             ffi::PAM_AUTH_ERR
         }
+        Some((Status::WrongTpm, _)) => {
+            pam.error(c"The TPM has changed since the PIN was set. Use your password, then set a new PIN.");
+            ffi::PAM_IGNORE
+        }
         _ => {
             pam.error(c"The PIN cannot be checked right now. Use your password.");
             ffi::PAM_IGNORE

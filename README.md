@@ -179,6 +179,25 @@ The recording shows an earlier design of the window. Today it looks like this:
 
 ![The website asks the browser, the PIN window asks you, and the TPM chip signs only with the right PIN](docs/passkey-flow.svg)
 
+### SSH and Git
+
+The same security key works with OpenSSH, which knows such keys as `ecdsa-sk`. Each
+login, and each signature, asks for the PIN in the window:
+
+    ssh-keygen -t ecdsa-sk -f ~/.ssh/id_pinguin
+    ssh-copy-id -i ~/.ssh/id_pinguin.pub you@server
+
+To sign Git commits with it:
+
+    git config --global gpg.format ssh
+    git config --global user.signingkey ~/.ssh/id_pinguin.pub
+    git commit -S
+
+The file `~/.ssh/id_pinguin` is useless without this computer's TPM and the PIN. Keep
+a second way into every server. This needs a desktop session, because of the window.
+
+### Good to know
+
 - Keep another way to sign in everywhere. The passkeys cannot be copied or backed
   up. They are lost with the TPM, when the PIN is removed, and when `root` sets a
   new one. Changing the PIN yourself keeps them.

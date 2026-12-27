@@ -157,6 +157,19 @@ fn accounts_are_offered_latest_first_and_the_chosen_one_is_used() {
 }
 
 #[test]
+fn a_new_ssh_key_leaves_the_others_alone() {
+    let key = authenticator("ssh");
+    // `ssh-keygen` names the same account every time.
+    let (first, _) = create(&key, "ssh:", "openssh");
+    let (second, _) = create(&key, "ssh:", "openssh");
+    for id in [&first, &second] {
+        let answer = send(&key, GET_ASSERTION, sign_in("ssh:", &[id])).unwrap();
+        assert_eq!(field(get(&answer, 1).unwrap(), "id").unwrap().as_bytes().unwrap(), id);
+    }
+    assert_eq!(send(&key, GET_ASSERTION, sign_in("ssh:work", &[&first])), Err(NO_CREDENTIALS));
+}
+
+#[test]
 fn nothing_happens_without_the_right_pin() {
     let mut key = authenticator("pin");
     key.ask.pins = &["111222"];
@@ -202,7 +215,15 @@ fn an_excluded_passkey_and_odd_requests_are_refused() {
     let mut other = creation("example.com", "ada");
     other[3] = entry(4, Value::Array(vec![]));
     assert_eq!(send(&key, MAKE_CREDENTIAL, other), Err(UNSUPPORTED_ALGORITHM));
-    for site in ["", "example.com\nbank.com", "Example.com", "ex\u{202e}ample.com"] {
+    for site in [
+        "",
+        "ssh:a b",
+        "ssh:ssh:",
+        "https://example.com",
+        "example.com\nbank.com",
+        "Example.com",
+        "ex\u{202e}ample.com",
+    ] {
         assert_eq!(send(&key, MAKE_CREDENTIAL, creation(site, "ada")), Err(INVALID_PARAMETER));
     }
     let name = creation("example.com", "ada\u{202e}\n\u{200b}x");

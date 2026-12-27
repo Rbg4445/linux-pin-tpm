@@ -1,6 +1,7 @@
 //! Which passkeys there are. No secrets: the TPM encrypted the keys. The list
 //! of websites and accounts is private, though, hence the file mode.
 
+use crate::ctap::SSH;
 use serde::{Deserialize, Serialize};
 use std::{
     fs::{self, DirBuilder, File, OpenOptions},
@@ -63,10 +64,13 @@ impl Store {
         }
     }
 
-    /// Replaces an older passkey for the same account.
+    /// Replaces an older passkey for the same account. Not for SSH, where all keys
+    /// have the same account, and the older one may be the way into another server.
     pub fn add(&self, passkey: Passkey) -> io::Result<()> {
         let mut all = self.load()?;
-        all.retain(|p| p.site != passkey.site || p.user_id != passkey.user_id);
+        if !passkey.site.starts_with(SSH) {
+            all.retain(|p| p.site != passkey.site || p.user_id != passkey.user_id);
+        }
         all.push(passkey);
         DirBuilder::new().recursive(true).mode(0o700).create(&self.dir)?;
         let tmp = self.dir.join("passkeys.json.tmp");

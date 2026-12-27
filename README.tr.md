@@ -187,6 +187,25 @@ Kayıt, pencerenin eski tasarımını gösterir. Bugünkü hâli:
 
 ![Site tarayıcıdan ister, PIN penceresi size sorar, TPM çipi yalnızca doğru PIN ile imzalar](docs/passkey-yolu.svg)
 
+### SSH ve Git
+
+Aynı güvenlik anahtarı OpenSSH ile de çalışır; orada bu anahtarların adı `ecdsa-sk`.
+Her girişte ve her imzada pencere PIN sorar:
+
+    ssh-keygen -t ecdsa-sk -f ~/.ssh/id_pinguin
+    ssh-copy-id -i ~/.ssh/id_pinguin.pub siz@sunucu
+
+Git commit'lerini onunla imzalamak için:
+
+    git config --global gpg.format ssh
+    git config --global user.signingkey ~/.ssh/id_pinguin.pub
+    git commit -S
+
+`~/.ssh/id_pinguin` dosyası, bu bilgisayarın TPM'i ve PIN olmadan işe yaramaz. Her
+sunucuya ikinci bir giriş yolu da bırakın. Pencere için masaüstü oturumu gerekir.
+
+### Bilmekte fayda var
+
 - Her sitede başka bir giriş yolu da bırakın. Passkey'ler kopyalanamaz ve
   yedeklenemez; TPM değişirse, PIN silinirse ya da `root` yeni PIN koyarsa
   kaybolur. PIN'i kendiniz değiştirirseniz kalırlar.

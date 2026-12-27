@@ -10,6 +10,7 @@ Window {
     property string page: "" // pin, choose, checking, done, problem
     property bool create: false
     property string site
+    readonly property bool ssh: site.startsWith("ssh:")
     property var accounts: []
     property int current: 0
     property string note
@@ -112,16 +113,20 @@ Window {
             look: theme; width: parent.width; font.pixelSize: 21; font.bold: true
             text: win.page === "choose" ? theme.say("Choose a passkey", "Passkey seç")
                 : win.page === "problem" ? theme.say("That did not work", "Olmadı")
-                : win.page === "done" ? (win.create ? theme.say("Passkey saved", "Passkey kaydedildi") : theme.say("Welcome!", "Merhaba!"))
+                : win.page === "done" ? (win.create ? (win.ssh ? theme.say("SSH key saved", "SSH anahtarı kaydedildi") : theme.say("Passkey saved", "Passkey kaydedildi"))
+                    : win.ssh ? theme.say("Signed", "İmzalandı") : theme.say("Welcome!", "Merhaba!"))
+                : win.ssh ? (win.create ? theme.say("Create an SSH key", "SSH anahtarı oluştur") : theme.say("Use your SSH key", "SSH anahtarını kullan"))
                 : win.create ? theme.say("Create a passkey", "Passkey oluştur")
                 : theme.say("Sign in with a passkey", "Passkey ile giriş yap")
         }
 
         Item {
             visible: win.page !== "choose" && win.site !== ""; y: 42; width: parent.width; height: 44
-            Label { look: theme; width: parent.width; font.bold: true; text: win.account.name || win.account.display }
+            Label { look: theme; width: parent.width; font.bold: true; 
+                text: win.ssh ? theme.say("For a server or for signing", "Sunucuya giriş veya imza için") : win.account.name || win.account.display
+            }
             // The end of the address is what tells websites apart.
-            Label { look: theme; y: 21; width: parent.width; color: theme.dim; elide: Text.ElideLeft; text: win.site }
+            Label { look: theme; y: 21; width: parent.width; color: theme.dim; elide: Text.ElideLeft; text: win.site === "ssh:" ? "ssh" : win.site }
         }
 
         PinField {
@@ -180,7 +185,7 @@ Window {
             look: theme; primary: true; enabled: win.page !== "checking" && (win.page !== "pin" || pin.complete)
             text: win.page === "choose" ? theme.say("Continue", "Devam")
                 : win.page === "done" || win.page === "problem" ? theme.say("OK", "Tamam")
-                : win.create ? theme.say("Save", "Kaydet") : theme.say("Sign in", "Giriş yap")
+                : win.create ? theme.say("Save", "Kaydet") : (win.ssh ? theme.say("Allow", "Onayla") : theme.say("Sign in", "Giriş yap"))
             onClicked: win.submit()
         }
     }

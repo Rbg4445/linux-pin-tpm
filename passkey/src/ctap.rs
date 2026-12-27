@@ -1,4 +1,4 @@
-//! CTAP 2.0: what a browser asks of a security key.
+//! CTAP 2.0: what a browser, or `ssh`, asks of a security key.
 
 use crate::{
     dialog::{Account, Ask, Question, Refusal},
@@ -278,11 +278,16 @@ fn text(value: Option<&Value>) -> Result<&str, u8> {
     value.and_then(Value::as_text).ok_or(MISSING_PARAMETER)
 }
 
-/// A domain name, which the browser checked. Nothing else, since the user
-/// decides by what the window shows.
+/// How OpenSSH names itself. No website can: a domain has no colon.
+pub const SSH: &str = "ssh:";
+
+/// A domain name, which the browser checked, or OpenSSH's `ssh:NAME`, where the
+/// name may be missing. Nothing else, since the user decides by what the window
+/// shows.
 fn site(name: &str) -> Result<String, u8> {
     let plain = |b: u8| b.is_ascii_lowercase() || b.is_ascii_digit() || b"-._".contains(&b);
-    if (1..=253).contains(&name.len()) && name.bytes().all(plain) {
+    let rest = name.strip_prefix(SSH).unwrap_or(name);
+    if (1..=253).contains(&name.len()) && rest.bytes().all(plain) {
         Ok(name.to_owned())
     } else {
         Err(INVALID_PARAMETER)

@@ -117,7 +117,7 @@ normal kilit ekranı kalır. Deneme: `kde/test/run.sh`
 
 ## Gerçek çipte deneme
 
-26 Aralık 2026, Intel 12. nesil bir masaüstü bilgisayar, CachyOS, Plasma 6.8.4:
+26-27 Aralık 2026, Intel 12. nesil bir masaüstü bilgisayar, CachyOS, Plasma 6.8.4:
 
 | Deneme | Sonuç |
 |---|---|
@@ -126,7 +126,9 @@ normal kilit ekranı kalır. Deneme: `kde/test/run.sh`
 | `sudo`: PIN ile, boş PIN'den sonra şifreyle, servis kapalıyken şifreyle | ✅ |
 | webauthn.io'da passkey oluşturma | ✅ |
 | Plasma kilit ekranını, Plasma'nın kendi şifre alanına yazılan PIN ile açma | ✅ |
-| Yönetici izni pencereleri, kilit ekranındaki PIN kutusu, 5 yanlıştan sonraki engel, yeniden başlatma, kaldırma | Bu çipte henüz denenmedi |
+| KDE'nin yönetici izni penceresi: PIN ile, şifreyle | ✅ |
+| Bilgisayar yeniden başladıktan sonra PIN | ✅ |
+| Kilit ekranındaki PIN kutusu, 5 yanlıştan sonraki engel, yanlış PIN bildirimi, kaldırma | Bu çipte henüz denenmedi |
 
 Tek bir bilgisayar, başka çiplerde de çalışacağını göstermez.
 

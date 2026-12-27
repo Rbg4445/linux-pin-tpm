@@ -117,7 +117,7 @@ What it protects against and what it does not: [SECURITY.md](SECURITY.md).
 
 ## Tried on a real chip
 
-26 December 2026, a desktop computer with a 12th generation Intel processor,
+26-27 December 2026, a desktop computer with a 12th generation Intel processor,
 CachyOS, Plasma 6.8.4:
 
 | Test | Result |
@@ -127,7 +127,9 @@ CachyOS, Plasma 6.8.4:
 | `sudo`: with the PIN, with the password after an empty PIN, with the password while the daemon is stopped | ✅ |
 | Creating a passkey on webauthn.io | ✅ |
 | Unlocking the Plasma lock screen with the PIN, typed into Plasma's own password field | ✅ |
-| Administrator windows, the PIN box on the lock screen, the block after 5 wrong PINs, a reboot, uninstalling | Not yet tried on this chip |
+| KDE's administrator window: with the PIN, with the password | ✅ |
+| The PIN after a reboot | ✅ |
+| The PIN box on the lock screen, the block after 5 wrong PINs, the message about wrong PINs, uninstalling | Not yet tried on this chip |
 
 One computer does not show that it works on other chips.
 

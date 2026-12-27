@@ -161,10 +161,10 @@ Window {
             y: 52; width: parent.width; spacing: 18
             Repeater {
                 model: [
-                    win.sitesOnly ? theme.say("Your browser asks for 6 to 12 digits instead of the website's password.",
-                                              "Tarayıcın sitenin şifresi yerine 6-12 rakam sorar.")
-                    : theme.say("Unlock the screen with 6 to 12 digits instead of your whole password.",
-                             "Ekranın kilidini uzun şifren yerine 6-12 rakamla aç."),
+                    win.sitesOnly ? theme.say("Your browser asks for 4 to 12 digits instead of the website's password.",
+                                              "Tarayıcın sitenin şifresi yerine 4-12 rakam sorar.")
+                    : theme.say("Unlock the screen with 4 to 12 digits instead of your whole password.",
+                             "Ekranın kilidini uzun şifren yerine 4-12 rakamla aç."),
                     theme.say("The PIN works only on this computer. Its TPM chip checks it and blocks guessing after 5 wrong tries.",
                              "PIN yalnızca bu bilgisayarda geçerlidir. TPM çipi denetler, 5 yanlış denemeden sonra engeller."),
                     win.sitesOnly ? theme.say("Logging in to this computer does not change. Keep another way to sign in to each website.",
@@ -234,7 +234,7 @@ Window {
             }
             PinField {
                 id: newPin
-                look: theme; width: parent.width; label: theme.say("New PIN, 6 to 12 digits", "Yeni PIN, 6-12 rakam")
+                look: theme; width: parent.width; label: theme.say("New PIN, 4 to 12 digits", "Yeni PIN, 4-12 rakam")
                 onEdited: win.note = ""; onAccepted: win.submit(); onCancelled: win.back()
             }
             PinField {

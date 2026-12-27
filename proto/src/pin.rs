@@ -9,7 +9,7 @@ pub struct InvalidPin;
 
 impl fmt::Display for InvalidPin {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str("PIN must be 6 to 12 digits")
+        f.write_str("PIN must be 4 to 12 digits")
     }
 }
 
@@ -19,7 +19,7 @@ impl Pin {
     /// Takes ownership so the caller's copy is wiped too, even when invalid.
     pub fn new(raw: String) -> Result<Self, InvalidPin> {
         let raw = Zeroizing::new(raw);
-        if (6..=12).contains(&raw.len()) && raw.bytes().all(|b| b.is_ascii_digit()) {
+        if (4..=12).contains(&raw.len()) && raw.bytes().all(|b| b.is_ascii_digit()) {
             Ok(Pin(raw))
         } else {
             Err(InvalidPin)
@@ -38,7 +38,11 @@ impl Pin {
     /// Whether this is among the first guesses anyone would make. An attacker
     /// gets a handful of attempts, so only these really matter.
     pub fn is_weak(&self) -> bool {
-        const COMMON: [&str; 22] = [
+        const COMMON: [&str; 26] = [
+            "2580",
+            "0852",
+            "1379",
+            "1397",
             "123321",
             "112233",
             "332211",
@@ -66,7 +70,8 @@ impl Pin {
         let step = (d[1] + 10 - d[0]) % 10;
         let sequence =
             [1, 9].contains(&step) && d.windows(2).all(|w| (w[1] + 10 - w[0]) % 10 == step);
-        let repeats = (1..=4).any(|n| d.iter().zip(&d[n..]).all(|(a, b)| a == b));
+        // At least two digits must repeat; comparing fewer says nothing about a short PIN.
+        let repeats = (1..=4.min(d.len() - 2)).any(|n| d.iter().zip(&d[n..]).all(|(a, b)| a == b));
         let distinct = (b'0'..=b'9').filter(|digit| d.contains(digit)).count();
         sequence
             || (repeats && d.len() % 2 == 0)
@@ -107,11 +112,12 @@ mod tests {
     use super::*;
 
     #[test]
-    fn accepts_only_6_to_12_ascii_digits() {
-        for ok in ["000000", "123456", "123456789012"] {
+    fn accepts_only_4_to_12_ascii_digits() {
+        for ok in ["0000", "12345", "000000", "123456", "123456789012"] {
             assert!(Pin::new(ok.into()).is_ok(), "{ok}");
         }
-        for bad in ["", "12345", "1234567890123", "12345a", "12345 ", "١٢٣٤٥٦", "12345\0"] {
+        for bad in ["", "123", "1234567890123", "123a", "123 ", "12345a", "12345 ", "١٢٣٤", "123\0"]
+        {
             assert!(Pin::new(bad.into()).is_err(), "{bad:?}");
         }
     }
@@ -126,6 +132,12 @@ mod tests {
     fn weak_pins_are_recognized() {
         let weak = |s: &str| Pin::new(s.into()).unwrap().is_weak();
         for pin in [
+            "0000",
+            "1234",
+            "4321",
+            "1212",
+            "1122",
+            "2580",
             "000000",
             "123456",
             "654321",
@@ -147,7 +159,17 @@ mod tests {
         ] {
             assert!(weak(pin), "{pin}");
         }
-        for pin in ["493817", "580264", "716093", "8301746", "204981736650"] {
+        for pin in [
+            "4938",
+            "7160",
+            "5802",
+            "49381",
+            "493817",
+            "580264",
+            "716093",
+            "8301746",
+            "204981736650",
+        ] {
             assert!(!weak(pin), "{pin}");
         }
     }

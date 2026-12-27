@@ -204,7 +204,7 @@ fn read_pin(prompt: &str, stdin: bool) -> Result<Pin, Box<dyn Error>> {
 
 fn pin(raw: String) -> Result<Pin, Box<dyn Error>> {
     Pin::new(raw).map_err(|e| match turkish() {
-        true => "PIN 6-12 rakam olmalı".into(),
+        true => "PIN 4-12 rakam olmalı".into(),
         false => e.into(),
     })
 }
@@ -224,8 +224,8 @@ fn report(op: Op, reply: Reply) -> ExitCode {
         (Status::Ok, Op::SetPin) => (
             0,
             say(
-                "PIN set\nIf your password is also just 6 to 12 digits, leave the PIN empty before typing it.",
-                "PIN belirlendi\nŞifren de yalnızca 6-12 rakamsa, onu yazmadan önce PIN'i boş geç.",
+                "PIN set\nIf your password is also just 4 to 12 digits, leave the PIN empty before typing it.",
+                "PIN belirlendi\nŞifren de yalnızca 4-12 rakamsa, onu yazmadan önce PIN'i boş geç.",
             )
             .into(),
         ),

@@ -29,7 +29,7 @@ Item {
             echoMode: TextInput.Password; passwordCharacter: "●"; passwordMaskDelay: 0; maximumLength: 12
             activeFocusOnTab: field.visible
             inputMethodHints: Qt.ImhDigitsOnly | Qt.ImhSensitiveData | Qt.ImhNoPredictiveText
-            validator: RegularExpressionValidator { regularExpression: /[0-9]{6,12}/ }
+            validator: RegularExpressionValidator { regularExpression: /[0-9]{4,12}/ }
             Accessible.name: field.label
             onTextEdited: field.edited()
             Keys.onReturnPressed: field.accepted()

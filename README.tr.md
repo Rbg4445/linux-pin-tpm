@@ -232,7 +232,7 @@ Gerekçeleriyle bütün liste: [SECURITY.tr.md](SECURITY.tr.md).
 
 - `swtpm` varsayılan olarak yalnızca 3 deneme verir; servis 2 hatadan sonra durur.
 - `root` her PIN'i değiştirebilir, silebilir ve engeli kaldırabilir.
-- 6-12 haneli ve yalnızca rakamdan oluşan bir şifre PIN sayılır; önce boş geçin.
+- 4-12 haneli ve yalnızca rakamdan oluşan bir şifre PIN sayılır; önce boş geçin.
 
 ## KDE kilit ekranı
 

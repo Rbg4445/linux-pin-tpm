@@ -137,7 +137,7 @@ Item {
         function pam(answer: string) {
             if (!promptForSecret.startsWith("PIN")) {
                 finish(answer === "parola");
-            } else if (/^[0-9]{6,12}$/.test(answer)) {
+            } else if (/^[0-9]{4,12}$/.test(answer)) {
                 if (!tpmWorks) {
                     complain("The PIN cannot be checked right now. Use your password.");
                     ask("Password: ");

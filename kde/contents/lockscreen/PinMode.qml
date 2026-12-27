@@ -84,7 +84,7 @@ Item {
     function answered(answer: string) {
         pamWaits = false;
         answering = true;
-        pinSent = pinAsked && /^[0-9]{6,12}$/.test(answer);
+        pinSent = pinAsked && /^[0-9]{4,12}$/.test(answer);
     }
 
     // Nobody asks and nobody checks.

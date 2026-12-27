@@ -8,16 +8,25 @@ set -euo pipefail
 export DEBIAN_FRONTEND=noninteractive
 files=(/out/pinguin*)
 [ ${#files[@]} = 1 ]
+has_libraries() {
+    local program libraries
+    for program; do
+        libraries=$(LC_ALL=C ldd "/usr/bin/$program")
+        ! grep "not found" <<<"$libraries" || { echo "$program lacks libraries"; exit 1; }
+    done
+}
 case $ID in
-    debian | ubuntu) apt-get -q update; add="apt-get install -y" remove="apt-get purge -y pinguin" ;;
+    debian | ubuntu)
+        apt-get -q update
+        # Only the window needs what is recommended; small images leave that out.
+        apt-get install -y --no-install-recommends "${files[0]}"
+        has_libraries linux-pin-tpm linux-pin-tpmd linux-pin-tpm-uhid linux-pin-tpm-passkey
+        add="apt-get install -y --install-recommends --reinstall" remove="apt-get purge -y pinguin" ;;
     fedora) add="dnf install -y" remove="dnf remove -y pinguin" ;;
     opensuse*) zypper -n refresh; add="zypper -n install --allow-unsigned-rpm" remove="zypper -n remove pinguin" ;;
 esac
 $add "${files[0]}"
-for program in linux-pin-tpm linux-pin-tpmd linux-pin-tpm-uhid linux-pin-tpm-passkey linux-pin-tpm-dialog; do
-    libraries=$(LC_ALL=C ldd "/usr/bin/$program")
-    ! grep "not found" <<<"$libraries" || { echo "$program lacks libraries"; exit 1; }
-done
+has_libraries linux-pin-tpm linux-pin-tpmd linux-pin-tpm-uhid linux-pin-tpm-passkey linux-pin-tpm-dialog
 linux-pin-tpm --version
 grep -q '^PACKAGED=yes$' /usr/bin/linux-pin-tpm-setup
 getent group tss

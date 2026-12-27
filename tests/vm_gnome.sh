@@ -144,6 +144,7 @@ step "what the system refused"
 root 'journalctl --no-pager | grep -iE "avc: +denied" | grep -iE "pin|tpm" | sort -u | head -20' || true
 
 root 'linux-pin-tpm-setup disable gnome'
+root '! semodule -l 2>/dev/null | grep pin-tpm' && ok "no SELinux rule is left" || bad "an SELinux rule is left"
 lock
 shot after
 keys 493817

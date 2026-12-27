@@ -217,6 +217,25 @@ stripped() {
         '$0 == mark { after = 1; next } after && $0 == line { after = 0; next } { after = 0 } 1' "$1"
 }
 
+# Where SELinux is on, it keeps GDM away from programs it does not know. This lets GDM,
+# which decides about logins anyway, talk to services without rules of their own.
+selinux_allow() {
+    [ -e /sys/fs/selinux/enforce ] && command -v semodule >/dev/null || return 0
+    cat >"$work/linux-pin-tpm.cil" <<'CIL'
+(allow xdm_t var_run_t (sock_file (write)))
+(allow xdm_t unconfined_service_t (unix_stream_socket (connectto)))
+CIL
+    semodule -i "$work/linux-pin-tpm.cil" || die "SELinux does not take the rule that GDM needs" \
+        "SELinux, GDM'in ihtiyaç duyduğu kuralı kabul etmedi"
+}
+
+selinux_forget() {
+    command -v semodule >/dev/null || return 0
+    ! semodule -l 2>/dev/null | grep -q '^linux-pin-tpm\b' || semodule -r linux-pin-tpm 2>/dev/null ||
+        say "SELinux kept a rule; remove it with: semodule -r linux-pin-tpm" \
+        "SELinux'ta bir kural kaldı; silmek için: semodule -r linux-pin-tpm"
+}
+
 enable() {
     local file source tmp others
     file=$(pam_file "$1")
@@ -234,6 +253,7 @@ enable() {
     fi
     grep -qE '^[[:space:]]*(-?auth|@include)[[:space:]]' "$source" || die "$source looks unusual; not touching it" \
         "$source alışılmışın dışında görünüyor; dokunulmadı"
+    [ "$1" != gnome ] || selinux_allow
     tmp=$(mktemp)
     {
         [ "$source" = "$file" ] || echo "$CREATED $source"
@@ -275,6 +295,7 @@ disable() {
         "$file duruyor, çünkü artık $source ile aynı değil; sen değiştirmediysen sil"
     fi
     rm -f "$tmp"
+    [ "$1" != gnome ] || selinux_forget
     say "$1 uses only the password" "$1 yalnızca şifre soruyor"
 }
 

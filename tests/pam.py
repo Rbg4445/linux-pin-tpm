@@ -48,7 +48,9 @@ def mount(*args):
 # The made-up computer.
 mount("-t", "tmpfs", "-o", "mode=755", "none", "/run")
 mount("-t", "tmpfs", "-o", "mode=755", "none", "/etc/pam.d")
-for folder in (T, f"{T}/tpm", "/run/systemd/users", "/run/systemd/sessions", "/run/systemd/seats"):
+# Ubuntu's AppArmor lets swtpm write there, but not in /run.
+mount("-t", "tmpfs", "-o", "mode=1777", "none", "/tmp")
+for folder in (T, "/tmp/tpm", "/run/systemd/users", "/run/systemd/sessions", "/run/systemd/seats"):
     os.makedirs(folder)
 for library in ("libcrypt.so.1", "libcrypt.so.2"):
     try:
@@ -228,7 +230,7 @@ def check(what, answers, works, says=(), never=(), ruser=NAME, rhost=None, as_us
 OFFER = "PIN (or password)"
 account(HASH)
 session()
-start("swtpm", "socket", "--tpm2", "--flags", "not-need-init,startup-clear", "--tpmstate", f"dir={T}/tpm",
+start("swtpm", "socket", "--tpm2", "--flags", "not-need-init,startup-clear", "--tpmstate", "dir=/tmp/tpm",
       "--server", f"type=tcp,port={PORT},bindaddr=127.0.0.1",
       "--ctrl", f"type=tcp,port={PORT + 1},bindaddr=127.0.0.1")
 wait_for("swtpm", listens)

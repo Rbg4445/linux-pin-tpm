@@ -131,6 +131,7 @@ start "installing"
 mkdir -p target/release
 mount -t tmpfs none target/release
 mount -t tmpfs none /usr/local
+mkdir -p /etc/systemd # containers may lack it
 mount -t tmpfs none /etc/systemd
 if [ -d /usr/share/plasma ]; then
     mount -t tmpfs none /usr/share/plasma

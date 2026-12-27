@@ -9,10 +9,10 @@ in this repository's Security tab.
 
 | Who | Can | Must not be able to |
 |---|---|---|
-| Another local user | Connect to the socket; fill the TPM's shared counter with wrong PINs of their own, which leaves everyone with the password for a while | Try or learn someone else's PIN, or see its state |
+| Another local user | Connect to the socket; fill the TPM's shared counter with wrong PINs of their own, which leaves everyone with the password for as long as they keep at it | Try or learn someone else's PIN, or see its state |
 | A program in the user's account | Try PINs: blocked after 5 wrong ones in a row | Reach the TPM directly, or get `sudo` without learning the PIN |
 | Someone in the user's account over SSH | Same as above. Not asking for the PIN over SSH is a convenience and can be bypassed | Same as above |
-| Someone who replaces the TPM or sits in between | Make the PIN unusable | Pass off a wrong PIN as right, or learn the PIN |
+| Someone who replaces the TPM or sits in between | Make the PIN unusable | Pass off a wrong PIN as right, or learn the PIN, or have the TPM sign something else than what the PIN was typed for |
 | `root` | Everything | - |
 
 ## Rules that must hold
@@ -26,7 +26,8 @@ in this repository's Security tab.
    helper runs as root and names the user whose password it wants, not the one who
    asks; there the PAM module looks up who is at the other end of the connection.
 5. A wrong attempt is counted before the TPM is asked. 5 wrong ones block the user
-   for 5 minutes; each further block lasts twice as long (24 hours at most).
+   for 5 minutes; each further block lasts twice as long (24 hours at most). Setting
+   the computer's clock forward does not end a block, unless it is also restarted.
 6. Time, the right PIN or `root` ends a block. Logging in with the password does not.
 7. Every problem in the PAM module leads to the password; no error ever lets
    anyone in.
@@ -41,7 +42,8 @@ in this repository's Security tab.
 10. Users never get `/dev/uhid` itself, with which one could create a keyboard and
     type. `linux-pin-tpm-uhid` creates one security key and nothing else, and only
     for a user who has a PIN and sits at the screen. The system gives every security
-    key to that person's browser, so others must not be able to add one.
+    key to that person's browser, so others must not be able to add one: the key goes
+    away as soon as its owner logs out or someone else takes over the screen.
 
 ## What it does not protect against
 
@@ -57,8 +59,10 @@ in this repository's Security tab.
   two: `./setup.sh disable sudo`. All of this is also true for the administrator
   windows (`admin`).
 - **After a break-in, a new password is not enough.** The PIN stays valid. Also run
-  `sudo linux-pin-tpm remove --uid NUMBER` for every account, which makes its
-  passkeys useless, so remove them from the websites first. The daemon logs who sets
+  `sudo linux-pin-tpm remove --uid NUMBER` for every account, and remove its passkeys
+  and SSH keys from the websites and servers. That matters most: who was `root` and
+  copied the files can still use them on this computer with the old PIN, whatever you
+  change here. The daemon logs who sets
   or removes a PIN.
 - **Installing from a folder you can write to.** Malware in your account can change
   `setup.sh` or the built programs before you install them with `sudo`.
@@ -67,17 +71,26 @@ in this repository's Security tab.
   that does not help if it asks for the same website just before your browser does:
   then your PIN signs its login, not yours. Hardware keys share this weakness.
   Which websites have a passkey is readable in `~/.local/share/linux-pin-tpm`.
-- **Other people at the same computer.** The system gives security keys to whoever
-  sits at the screen. After switching users, the other one can ask your security
-  key too, though not without your PIN.
-- **An unencrypted disk.** Whoever takes it out can read the files and change the
-  system.
+- **Websites asking silently.** A website you have a passkey for can find out that
+  this computer has it without a window appearing, as with other security keys.
+- **A stolen computer with an unencrypted disk.** The thief can start another system
+  on it and try PINs on the TPM directly, past the daemon and its 5 attempts. The
+  TPM's own limit does not stop that if its lockout password is empty, as it usually
+  is: then anyone who is `root` can set the counter back. A PIN of 6 digits can then be
+  found, and with it the passkeys and SSH keys can be used on that computer. Encrypt
+  the disk; without that, use 12 random digits and remove the passkeys from the
+  websites if the computer is lost. The disk alone, without the computer, does not
+  give away the PIN, only which websites have a passkey.
   The PIN's key is not tied to the boot measurements (PCRs), so the TPM does not
   notice a changed system.
 - **The moment of enrollment.** If something else sits in the TPM's place when the
   first PIN is set, nobody notices.
 - **`--insecure-swtpm`.** Any program on the machine can connect to the simulator,
   copy its secrets or take its place. For tests only.
+- **Other conditions in the same PAM file.** The right PIN is enough by itself. If you
+  added a second factor such as `pam_u2f` or a rule such as `pam_wheel`, the PIN skips
+  it. `setup.sh enable` names the modules it finds there, but does not look into files
+  that are included.
 - **Locked accounts.** `passwd -l` also stops the PIN in `sudo`. The lock screen
   runs as the user and cannot see it; it only returns to a session that is already
   open. `pam_faillock` does not stop the PIN. When you close an account, also run

@@ -34,6 +34,7 @@ Window {
             answer("pin " + current + " " + pin.text)
             pin.clear()
         } else if (page === "problem" || page === "done") {
+            if (page === "problem") answer("seen")
             Qt.quit()
         }
     }
@@ -49,6 +50,9 @@ Window {
             site = message.question.site
             accounts = message.question.accounts
             page = "pin"
+        } else if (message.about) {
+            create = true
+            site = message.about
         } else if (message.wrong) {
             note = theme.say("Wrong PIN. " + message.wrong + (message.wrong === 1 ? " attempt left." : " attempts left."),
                        "PIN yanlış. " + message.wrong + " deneme hakkın kaldı.")
@@ -122,11 +126,13 @@ Window {
 
         Item {
             visible: win.page !== "choose" && win.site !== ""; y: 42; width: parent.width; height: 44
-            Label { look: theme; width: parent.width; font.bold: true; 
+            // First what the browser vouches for. The end of the address is what tells
+            // websites apart. The website chose the name below it.
+            Label { look: theme; width: parent.width; font.bold: true; elide: Text.ElideLeft; text: win.site === "ssh:" ? "ssh" : win.site }
+            Label {
+                look: theme; y: 21; width: parent.width; color: theme.dim
                 text: win.ssh ? theme.say("For a server or for signing", "Sunucuya giriş veya imza için") : win.account.name || win.account.display
             }
-            // The end of the address is what tells websites apart.
-            Label { look: theme; y: 21; width: parent.width; color: theme.dim; elide: Text.ElideLeft; text: win.site === "ssh:" ? "ssh" : win.site }
         }
 
         PinField {

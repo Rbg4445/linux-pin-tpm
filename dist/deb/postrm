@@ -1,10 +1,14 @@
 #!/bin/sh
 set -e
 case $1 in
-    purge) rm -rf /var/lib/private/linux-pin-tpm /var/lib/linux-pin-tpm ;;
+    purge)
+        # They may belong to a later ./setup.sh install.
+        [ -e /etc/systemd/system/linux-pin-tpmd.service ] ||
+            rm -rf /var/lib/private/linux-pin-tpm /var/lib/linux-pin-tpm
+        ;;
     remove)
         [ ! -d /run/systemd/system ] || systemctl daemon-reload
         [ ! -e /var/lib/private/linux-pin-tpm ] ||
-            echo 'The PINs are still in /var/lib/private/linux-pin-tpm; "apt purge pinguin" deletes them.'
+            echo 'The PINs are still in /var/lib/private/linux-pin-tpm; "apt purge pinguin" deletes them, which makes their passkeys useless.'
         ;;
 esac

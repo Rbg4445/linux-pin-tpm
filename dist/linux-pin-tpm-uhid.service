@@ -6,7 +6,8 @@ ExecStart=/usr/local/bin/linux-pin-tpm-uhid
 Restart=on-failure
 RestartSec=1
 
-# Root, because /dev/uhid belongs to it, but without any of root's powers.
+# Root, because /dev/uhid belongs to it, but without the special powers of root. It
+# still owns root's files, so it does not get to see those that would help it most.
 CapabilityBoundingSet=
 NoNewPrivileges=yes
 RuntimeDirectory=linux-pin-tpm-uhid
@@ -18,6 +19,7 @@ DevicePolicy=closed
 DeviceAllow=/dev/uhid rw
 ProtectSystem=strict
 ProtectHome=yes
+InaccessiblePaths=-/etc/shadow -/etc/gshadow -/run/systemd/private -/run/dbus -/var/lib/private
 PrivateTmp=yes
 ProtectProc=invisible
 ProtectClock=yes

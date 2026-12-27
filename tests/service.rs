@@ -195,10 +195,43 @@ fn a_block_ends_by_itself_and_the_next_one_is_longer() {
         let mut record = fs::read(&file).unwrap();
         record[8..].copy_from_slice(&(now() - 1).to_be_bytes());
         fs::write(&file, record).unwrap();
+        // Moving the clock is not enough: the daemon has one of its own.
+        assert_eq!(verify(&mut s, ALICE, "493817"), Status::Blocked);
+        let mut record = fs::read(&file).unwrap();
+        record[8..].copy_from_slice(&(now() - 1).to_be_bytes());
+        fs::write(&file, record).unwrap();
+        s = service(&tpm).unwrap();
         assert_eq!(s.handle(ALICE, &request(Op::Status, ALICE, None, None)).status, Status::Ok);
     }
     assert_eq!(verify(&mut s, ALICE, "493817"), Status::Ok);
     assert!(!file.exists());
+}
+
+#[test]
+fn every_block_ends_whatever_happened_before() {
+    let (tpm, mut s) = start(32);
+    enroll(&mut s, ALICE, "493817");
+    let file = state(&tpm).join(format!("{ALICE}.fails"));
+    let record = |failures: u32, until: u64| {
+        [&failures.to_be_bytes()[..], &1_u32.to_be_bytes(), &until.to_be_bytes()].concat()
+    };
+    let until = || u64::from_be_bytes(fs::read(&file).unwrap()[8..].try_into().unwrap());
+    let now = || std::time::UNIX_EPOCH.elapsed().unwrap().as_secs();
+
+    // The daemon died during the fifth attempt.
+    fs::write(&file, record(5, 0)).unwrap();
+    assert_eq!(verify(&mut s, ALICE, "493817"), Status::Blocked);
+    let end = until();
+    assert!((now() + 500..=now() + 600).contains(&end));
+    sleep(Duration::from_millis(1100));
+    assert_eq!(verify(&mut s, ALICE, "493817"), Status::Blocked);
+    assert_eq!(until(), end, "the block began again");
+
+    // The clock was years ahead, and the computer has restarted since.
+    let mut s = service(&tpm).unwrap();
+    fs::write(&file, record(0, now() + 100_000_000)).unwrap();
+    assert_eq!(verify(&mut s, ALICE, "493817"), Status::Blocked);
+    assert!(until() <= now() + 24 * 60 * 60);
 }
 
 #[test]

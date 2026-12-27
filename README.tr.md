@@ -81,7 +81,8 @@ açışta görünür. Açılış ekranına, SSH'a ve `system-auth`'a dokunmaz; �
 yerde çalışmaya devam eder.
 
 **Yalnızca siteler için.** `./setup.sh install passkey` sadece
-[passkey](#passkey-ilk-sürüm) özelliğini kurar. PAM modülü hiç kurulmaz; bilgisayara
+[passkey](#passkey-ilk-sürüm) özelliğini kurar. PAM modülü hiç kurulmaz (aşağıdaki paketlerde
+gelir ama kapalıdır); bilgisayara
 giriş, `sudo` ve kilit ekranı olduğu gibi kalır. Bunun için Qt 6 ve bir C++
 derleyicisi de gerekir. Güncellemek için aynı komutu yeniden çalıştırın.
 
@@ -96,7 +97,8 @@ kurar. `linux-pin-tpm-setup install` çalıştırılana kadar hiçbir şey açı
 silinirken PIN önce her yerde kapatılır.
 
 **Debian paketi** `pinguin`, Debian 13 ve sonrası için. `dist/deb/build.sh` derler ve
-neye ihtiyacı olduğunu yazar. Sonra:
+neye ihtiyacı olduğunu yazar. Daha önce `./setup.sh install` ile kurduysanız önce
+`./setup.sh uninstall` çalıştırın. Sonra:
 
     sudo apt install ./pinguin_*.deb
     linux-pin-tpm-setup install
@@ -201,7 +203,9 @@ Git commit'lerini onunla imzalamak için:
     git config --global user.signingkey ~/.ssh/id_pinguin.pub
     git commit -S
 
-`~/.ssh/id_pinguin` dosyası, bu bilgisayarın TPM'i ve PIN olmadan işe yaramaz. Her
+`~/.ssh/id_pinguin` dosyası, bu bilgisayarın TPM'i ve PIN olmadan işe yaramaz.
+Bilgisayarın kendisi çalınırsa PIN'i ancak şifreli disk korur:
+[SECURITY.tr.md](SECURITY.tr.md). Her
 sunucuya ikinci bir giriş yolu da bırakın. Pencere için masaüstü oturumu gerekir.
 
 ### Bilmekte fayda var

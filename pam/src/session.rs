@@ -10,14 +10,15 @@ unsafe extern "C" {
     fn sd_uid_get_sessions(uid: uid_t, active: c_int, sessions: *mut *mut *mut c_char) -> c_int;
 }
 
-/// True if the user has a session on this machine's screen right now, and this
+/// True if the user has a session on this machine's screen (or on this one, if
+/// there are several and `only` names a seat) right now, and this
 /// process is not known to be part of a remote one.
 ///
 /// This decides where a PIN is offered; it is no security boundary. Someone
 /// logged in as the user over SSH can start a program outside their session
 /// (`systemd-run --user`) or ask the daemon directly. A process without a session
 /// has to be accepted, since desktop programs run like that.
-pub fn is_local(uid: u32) -> bool {
+pub fn is_local(uid: u32, only: Option<&CStr>) -> bool {
     if is_remote(0) {
         return false;
     }
@@ -29,7 +30,7 @@ pub fn is_local(uid: u32) -> bool {
     let mut local = false;
     for i in 0..usize::try_from(count).unwrap_or(0) {
         let session = unsafe { *list.add(i) };
-        local |= unsafe { on_a_seat(CStr::from_ptr(session)) };
+        local |= unsafe { on_a_seat(CStr::from_ptr(session), only) };
         unsafe { libc::free(session.cast()) };
     }
     unsafe { libc::free(list.cast()) };
@@ -47,10 +48,11 @@ pub fn is_remote(pid: pid_t) -> bool {
     remote != 0
 }
 
-fn on_a_seat(session: &CStr) -> bool {
+fn on_a_seat(session: &CStr, only: Option<&CStr>) -> bool {
     let mut seat = null_mut();
-    let has_seat =
-        unsafe { sd_session_get_seat(session.as_ptr(), &mut seat) } >= 0 && !seat.is_null();
+    let has_seat = unsafe { sd_session_get_seat(session.as_ptr(), &mut seat) } >= 0
+        && !seat.is_null()
+        && only.is_none_or(|only| unsafe { CStr::from_ptr(seat) } == only);
     unsafe { libc::free(seat.cast()) };
     has_seat && unsafe { sd_session_is_remote(session.as_ptr()) } == 0
 }

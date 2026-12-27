@@ -5,24 +5,34 @@ use crate::{
     pinlock::{PinLock, PinLockError},
     store::Store,
 };
-use std::{path::PathBuf, time::SystemTime};
+use std::{
+    cell::RefCell,
+    collections::HashMap,
+    path::PathBuf,
+    time::{Duration, SystemTime},
+};
 
 /// Wrong PINs in a row that block a user.
 pub const MAX_FAILURES: u8 = 5;
 /// The first block. Each further one is twice as long, until the right PIN.
 const FIRST_BLOCK_SECS: u64 = 5 * 60;
 const LONGEST_BLOCK_SECS: u64 = 24 * 60 * 60;
+/// Small corrections of the clock are normal.
+const CLOCK_TOLERANCE_SECS: u64 = 5;
 
 pub struct Service {
     store: Store,
     tpm: TpmSource,
     params: Params,
+    /// When blocks end that began while the daemon was running, by uid, on a clock
+    /// that nobody can move.
+    blocks: RefCell<HashMap<u32, Duration>>,
 }
 
 impl Service {
     /// `params` is the cost of stretching new PINs.
     pub fn new(state_dir: PathBuf, tpm: TpmSource, params: Params) -> Result<Self> {
-        Ok(Service { store: Store::open(state_dir)?, tpm, params })
+        Ok(Service { store: Store::open(state_dir)?, tpm, params, blocks: RefCell::default() })
     }
 
     pub(crate) fn store(&self) -> Store {
@@ -146,17 +156,21 @@ impl Service {
                     self.engine()?.change_pin(req.uid, &old, pin, new_pin)?
                 };
                 self.store.set_key(req.uid, &key)?;
-                self.store.set_record(req.uid, None)?;
+                // The new PIN counts already, so this must not look like a failure.
+                if let Err(e) = self.unblock(req.uid) {
+                    eprintln!("cannot clear the attempts of uid {}: {e}", req.uid);
+                }
                 eprintln!("uid {caller} set the PIN of uid {}", req.uid);
                 Ok(Status::Ok)
             }
             Op::PasskeyCreate | Op::PasskeySign | Op::WrongPins => Ok(Status::Invalid),
             Op::Reset => {
-                self.store.set_record(req.uid, None)?;
+                self.unblock(req.uid)?;
                 Ok(Status::Ok)
             }
             Op::Remove => {
                 self.store.remove(req.uid)?;
+                self.blocks.borrow_mut().remove(&req.uid);
                 eprintln!("uid {caller} removed the PIN of uid {}", req.uid);
                 Ok(Status::Ok)
             }
@@ -230,13 +244,47 @@ impl Service {
 
     /// Only this user's attempts; they are read anew for every request.
     fn lock(&self, uid: u32) -> Result<PinLock> {
-        let record = self.store.record(uid)?.into_iter().collect();
-        PinLock::restore(MAX_FAILURES.into(), FIRST_BLOCK_SECS, LONGEST_BLOCK_SECS, now()?, record)
-            .map_err(|_| Error::BadKeyFile)
+        let Some(saved) = self.store.record(uid)? else {
+            return Ok(PinLock::new(MAX_FAILURES.into(), FIRST_BLOCK_SECS, LONGEST_BLOCK_SECS));
+        };
+        let now = now()?;
+        let mut record = saved.clone();
+        // The clock was far ahead when the block began, and is right again.
+        record.locked_until = record.locked_until.min(now.saturating_add(LONGEST_BLOCK_SECS));
+        // Whoever answers the network time requests of the computer can move its clock.
+        // The time since its start tells better when the block ends.
+        if let Some(end) = self.blocks.borrow().get(&uid) {
+            let until = now + end.saturating_sub(since_boot()).as_secs();
+            if record.locked_until.abs_diff(until) > CLOCK_TOLERANCE_SECS {
+                record.locked_until = until;
+            }
+        }
+        let max = MAX_FAILURES.into();
+        let lock = PinLock::restore(max, FIRST_BLOCK_SECS, LONGEST_BLOCK_SECS, now, vec![record])
+            .map_err(|_| Error::BadKeyFile)?;
+        // If the daemon died during the fifth attempt, the block begins only here.
+        // Unless saved, it would begin anew with every request and never end.
+        if lock.records().first() != Some(&saved) {
+            self.save(uid, &lock)?;
+        }
+        Ok(lock)
+    }
+
+    fn unblock(&self, uid: u32) -> Result<()> {
+        self.blocks.borrow_mut().remove(&uid);
+        self.store.set_record(uid, None)
     }
 
     fn save(&self, uid: u32, lock: &PinLock) -> Result<()> {
-        self.store.set_record(uid, lock.records().first())
+        let records = lock.records();
+        let record = records.first();
+        let left = record.map_or(0, |r| r.locked_until).saturating_sub(now()?);
+        if left > 0 {
+            self.blocks.borrow_mut().insert(uid, since_boot() + Duration::from_secs(left));
+        } else {
+            self.blocks.borrow_mut().remove(&uid);
+        }
+        self.store.set_record(uid, record)
     }
 
     /// Connects per request, so a restarted TPM needs no special handling.
@@ -245,7 +293,13 @@ impl Service {
     }
 }
 
-/// Wall clock time, because blocks must outlast a reboot. Only root can set it.
+/// Also counts while the computer sleeps.
+fn since_boot() -> Duration {
+    let now = rustix::time::clock_gettime(rustix::time::ClockId::Boottime);
+    Duration::from_secs(now.tv_sec.try_into().unwrap_or(0))
+}
+
+/// Wall clock time, because blocks must outlast a reboot. Users cannot set it.
 fn now() -> Result<u64> {
     Ok(SystemTime::UNIX_EPOCH.elapsed().map_err(std::io::Error::other)?.as_secs())
 }

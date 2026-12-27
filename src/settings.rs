@@ -6,7 +6,10 @@ use crate::{Op, Pin, Reply, Request, Status, client};
 use std::{
     fs,
     io::{self, BufRead, BufReader, Write},
-    os::{fd::OwnedFd, unix::net::UnixStream},
+    os::{
+        fd::OwnedFd,
+        unix::{fs::MetadataExt, net::UnixStream},
+    },
     path::Path,
     process::{Command, Stdio},
     thread::sleep,
@@ -147,8 +150,8 @@ impl Settings<'_> {
         };
         match set() {
             Ok(Some(0)) => "ok",
-            // pkexec's own: not authorized, or the window was closed.
-            Ok(Some(126 | 127)) => "cancelled",
+            // pkexec's own: the user closed its window.
+            Ok(Some(126)) => "cancelled",
             _ => "failed",
         }
     }
@@ -170,9 +173,9 @@ impl Settings<'_> {
                     }
                     sleep(Duration::from_millis(100));
                 }
-                "ok"
+                if in_use(place) == on { "ok" } else { "refused" }
             }
-            Ok(Some(126 | 127)) => "cancelled",
+            Ok(Some(126)) => "cancelled",
             _ => "refused",
         }
     }
@@ -189,11 +192,16 @@ impl Settings<'_> {
         let uses: Vec<String> =
             PLACES.into_iter().filter(|p| in_use(p)).map(|p| format!("\"{p}\"")).collect();
         let uses = uses.join(",");
-        let switches = self.setup.exists();
+        let switches = belongs_to_root(self.setup);
         format!(
             "{{\"state\":{{\"pin\":\"{pin}\",\"left\":{left},\"uid\":{uid},\"uses\":[{uses}],\"switches\":{switches},\"guide\":{guide}}}}}\n"
         )
     }
+}
+
+/// So that nobody else can change what will run as root.
+fn belongs_to_root(file: &Path) -> bool {
+    fs::metadata(file).is_ok_and(|m| m.uid() == 0 && m.mode() & 0o022 == 0)
 }
 
 fn in_use(place: &str) -> bool {

@@ -187,6 +187,9 @@ fn a_passkey_works_only_with_its_pin() {
     }
     assert_eq!(engine.lockout_status().unwrap().failed_attempts, 5);
 
+    // Someone between us and the TPM cannot have something else signed.
+    let swapped = engine.sign_approved(UID, &blob, &pin("493817"), &passkey, &[1; 32], &[2; 32]);
+    assert!(swapped.is_err());
     // The user's own change of the PIN keeps the passkey.
     let changed = engine.change_pin(UID, &blob, &pin("493817"), &pin("580264")).unwrap();
     engine.sign_with_passkey(UID, &changed, &pin("580264"), &passkey, &digest).unwrap();

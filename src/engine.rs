@@ -11,7 +11,10 @@ use tss_esapi::{
     attributes::{ObjectAttributesBuilder, SessionAttributesBuilder},
     constants::{
         CapabilityType, PropertyTag, SessionType,
-        tss::{TPM2_ALG_SHA256, TPM2_CC_PolicySecret, TPM2_RH_NULL, TPM2_ST_HASHCHECK},
+        tss::{
+            TPM2_ALG_NULL, TPM2_ALG_SHA256, TPM2_CC_PolicySecret, TPM2_CC_Sign, TPM2_RH_NULL,
+            TPM2_ST_HASHCHECK,
+        },
     },
     handles::{KeyHandle, ObjectHandle, SessionHandle},
     interface_types::{
@@ -163,6 +166,21 @@ impl Engine {
         passkey: &Passkey,
         digest: &[u8; 32],
     ) -> Result<[u8; 64]> {
+        self.sign_approved(uid, pin_key, pin, passkey, digest, digest)
+    }
+
+    /// `approved` is what the PIN stands for; `digest` is what the TPM is asked to
+    /// sign. Only a test, playing someone on the way to the TPM, lets them differ.
+    #[doc(hidden)]
+    pub fn sign_approved(
+        &mut self,
+        uid: u32,
+        pin_key: &KeyBlob,
+        pin: &Pin,
+        passkey: &Passkey,
+        approved: &[u8; 32],
+        digest: &[u8; 32],
+    ) -> Result<[u8; 64]> {
         let (pin_public, pin_private) = pin_key.key()?;
         let public = Public::unmarshall(&passkey.public).map_err(|_| Error::BadKeyFile)?;
         let private =
@@ -184,7 +202,7 @@ impl Engine {
                         policy,
                         ObjectHandle::from(key).into(),
                         Default::default(),
-                        Default::default(),
+                        Digest::try_from(&signing(&passkey.public, approved)[..])?,
                         Default::default(),
                         None,
                     )
@@ -379,6 +397,25 @@ fn pin_policy(pin_public: &[u8]) -> [u8; 32] {
         .finalize();
     // A second round for the policy reference, which is empty.
     Sha256::digest(update).into()
+}
+
+/// Names one single command: TPM2_Sign with this key and this digest. That command
+/// itself crosses the bus unprotected, but the approval with the PIN does not.
+fn signing(public: &[u8], digest: &[u8; 32]) -> [u8; 32] {
+    Sha256::new()
+        .chain_update(TPM2_CC_Sign.to_be_bytes())
+        // The key's name.
+        .chain_update(TPM2_ALG_SHA256.to_be_bytes())
+        .chain_update(Sha256::digest(public))
+        // The parameters, as `sign` sends them.
+        .chain_update((digest.len() as u16).to_be_bytes())
+        .chain_update(digest)
+        .chain_update(TPM2_ALG_NULL.to_be_bytes())
+        .chain_update(TPM2_ST_HASHCHECK.to_be_bytes())
+        .chain_update(TPM2_RH_NULL.to_be_bytes())
+        .chain_update([0; 2])
+        .finalize()
+        .into()
 }
 
 /// Has no auth value of its own; the policy is the only way to use it.

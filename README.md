@@ -46,7 +46,7 @@ and a virtual TPM.</sub>
 - Users can only try their own PIN. `root` sets the first one; changing it takes
   the old PIN.
 - 5 wrong PINs in a row block the user for 5 minutes. Each further block lasts
-  twice as long, and only `root` can lift it early.
+  twice as long, and before it ends only `root` can lift it.
 - If the right PIN does not follow a wrong one within a minute, a message appears on
   the desktop.
 - The TPM's own attempt counter is shared with LUKS and BitLocker PINs, so the
@@ -85,7 +85,7 @@ login screen, SSH and `system-auth` are left alone, and the password keeps
 working everywhere.
 
 **Only for websites.** `./setup.sh install passkey` sets up [passkeys](#passkeys-first-version)
-and nothing else. The PAM module is not even installed, so logging in to the
+and nothing else. The PAM module is not even installed (the packages below bring it, but turned off), so logging in to the
 computer, `sudo` and the lock screen stay exactly as they are. This also needs Qt 6
 and a C++ compiler. To update later, run the same command.
 
@@ -100,7 +100,8 @@ commands as `setup.sh`. Nothing is on until you run `linux-pin-tpm-setup install
 and removing the package first turns the PIN off everywhere.
 
 **Debian package** `pinguin`, for Debian 13 and newer. `dist/deb/build.sh` builds it
-and names what it needs for that. Then:
+and names what it needs for that. If you used `./setup.sh install` before, run
+`./setup.sh uninstall` first. Then:
 
     sudo apt install ./pinguin_*.deb
     linux-pin-tpm-setup install
@@ -193,7 +194,9 @@ To sign Git commits with it:
     git config --global user.signingkey ~/.ssh/id_pinguin.pub
     git commit -S
 
-The file `~/.ssh/id_pinguin` is useless without this computer's TPM and the PIN. Keep
+The file `~/.ssh/id_pinguin` is useless without this computer's TPM and the PIN. If
+the computer itself is stolen, the PIN is only as safe as the disk is encrypted:
+[SECURITY.md](SECURITY.md). Keep
 a second way into every server. This needs a desktop session, because of the window.
 
 ### Good to know

@@ -56,8 +56,9 @@ impl Ask for FakeUser {
         Err(Refusal::Denied)
     }
 
-    fn tell(&self, question: &Question, _: &AtomicBool, _: &'static str) {
+    fn tell(&self, question: &Question, _: &AtomicBool, _: &'static str) -> Refusal {
         self.seen.lock().unwrap().push(question.clone());
+        if self.pins.is_empty() { Refusal::TimedOut } else { Refusal::Seen }
     }
 }
 
@@ -93,6 +94,7 @@ fn creation(site: &str, user: &str) -> Vec<(Value, Value)> {
         entry(2, map(&[("id", site.into())])),
         entry(3, map(&user)),
         entry(4, Value::Array(vec![algorithm(-257), algorithm(ES256)])),
+        entry(7, map(&[("rk", true.into())])),
     ]
 }
 
@@ -170,6 +172,25 @@ fn a_new_ssh_key_leaves_the_others_alone() {
 }
 
 #[test]
+fn an_older_passkey_goes_only_when_it_may() {
+    let key = authenticator("older");
+    let (old, _) = create(&key, "example.com", "ada");
+    let works = |id: &[u8]| send(&key, GET_ASSERTION, sign_in("example.com", &[id])).is_ok();
+    // One for a second factor, next to the first.
+    let mut second = creation("example.com", "ada");
+    second.pop();
+    send(&key, MAKE_CREDENTIAL, second).unwrap();
+    assert!(works(&old));
+    // The browser gave up while the TPM was busy.
+    let mut message = vec![MAKE_CREDENTIAL];
+    ciborium::into_writer(&Value::Map(creation("example.com", "ada")), &mut message).unwrap();
+    assert_ne!(key.answer(&message, &AtomicBool::new(true))[0], 0);
+    assert!(works(&old));
+    create(&key, "example.com", "ada");
+    assert!(!works(&old));
+}
+
+#[test]
 fn nothing_happens_without_the_right_pin() {
     let mut key = authenticator("pin");
     key.ask.pins = &["111222"];
@@ -203,11 +224,15 @@ fn nothing_happens_without_the_right_pin() {
 
 #[test]
 fn an_excluded_passkey_and_odd_requests_are_refused() {
-    let key = authenticator("odd");
+    let mut key = authenticator("odd");
     let (id, _) = create(&key, "example.com", "ada");
     let mut request = creation("example.com", "ada");
     request.push(entry(5, Value::Array(vec![credential(&id)])));
     assert_eq!(send(&key, MAKE_CREDENTIAL, request.clone()), Err(CREDENTIAL_EXCLUDED));
+    // Nobody is there to see it, so the website learns nothing.
+    let pins = std::mem::take(&mut key.ask.pins);
+    assert_eq!(send(&key, MAKE_CREDENTIAL, request.clone()), Err(USER_ACTION_TIMEOUT));
+    key.ask.pins = pins;
     // Only this website's passkeys count.
     request[1] = entry(2, map(&[("id", "example.org".into())]));
     send(&key, MAKE_CREDENTIAL, request).unwrap();

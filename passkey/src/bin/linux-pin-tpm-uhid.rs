@@ -6,7 +6,8 @@
 //!
 //! The system hands every security key to whoever sits at the screen, no matter
 //! who asked for it. So only that person may ask, or others could slip theirs
-//! into that person's browser.
+//! into that person's browser. For the same reason the key goes away when its
+//! owner does, which also cuts off everyone who still has it open.
 
 #[path = "../../../pam/src/session.rs"]
 mod session;
@@ -19,13 +20,16 @@ use linux_pin_tpm_proto::{Op, Request, Status, client};
 use rustix::event::{PollFd, PollFlags, poll};
 use std::{
     collections::HashSet,
+    ffi::{c_char, c_int, c_void},
     fs::{self, File, OpenOptions},
     io::{self, Read, Write},
+    os::fd::BorrowedFd,
     os::unix::{
         fs::{FileTypeExt, OpenOptionsExt, PermissionsExt},
         net::{UnixListener, UnixStream},
     },
     process::ExitCode,
+    ptr::{null, null_mut},
     sync::{Arc, Mutex},
     thread,
     time::Duration,
@@ -43,7 +47,8 @@ const SET_REPORT: u32 = 13;
 const SET_REPORT_REPLY: u32 = 14;
 const EVENT_LEN: usize = 4380;
 const MAX_DATA: usize = 4096;
-const BUS_VIRTUAL: u16 = 6;
+/// Not true, but OpenSSH's library looks at no other keys.
+const BUS_USB: u16 = 3;
 const EIO: u16 = 5;
 const NONBLOCK: i32 = rustix::fs::OFlags::NONBLOCK.bits() as i32;
 
@@ -94,7 +99,7 @@ fn serve(socket: &str) -> io::Result<()> {
             continue;
         };
         let uid = peer.uid.as_raw();
-        if !session::is_local(uid) {
+        if !at_the_screen(uid) {
             continue;
         }
         {
@@ -123,24 +128,77 @@ fn has_pin(uid: u32) -> bool {
         .is_ok_and(|reply| matches!(reply.status, Status::Ok | Status::Blocked))
 }
 
-/// Until the user's program goes away. Closing the file removes the device.
+/// The virtual device belongs to the first seat, like everything without one.
+fn at_the_screen(uid: u32) -> bool {
+    session::is_local(uid, Some(c"seat0"))
+}
+
+unsafe extern "C" {
+    fn sd_login_monitor_new(category: *const c_char, monitor: *mut *mut c_void) -> c_int;
+    fn sd_login_monitor_get_fd(monitor: *mut c_void) -> c_int;
+    fn sd_login_monitor_flush(monitor: *mut c_void) -> c_int;
+    fn sd_login_monitor_unref(monitor: *mut c_void) -> *mut c_void;
+}
+
+/// Hears from logind when someone logs in or out, or switches users.
+struct Logins(*mut c_void);
+
+impl Logins {
+    fn watch() -> io::Result<Self> {
+        let mut monitor = null_mut();
+        let result = unsafe { sd_login_monitor_new(null(), &mut monitor) };
+        if result < 0 { Err(io::Error::from_raw_os_error(-result)) } else { Ok(Logins(monitor)) }
+    }
+
+    fn fd(&self) -> BorrowedFd<'_> {
+        unsafe { BorrowedFd::borrow_raw(sd_login_monitor_get_fd(self.0)) }
+    }
+
+    fn flush(&self) {
+        unsafe { sd_login_monitor_flush(self.0) };
+    }
+}
+
+impl Drop for Logins {
+    fn drop(&mut self) {
+        unsafe { sd_login_monitor_unref(self.0) };
+    }
+}
+
+/// Until the user's program goes away, or the user does. Closing the file removes the device.
 fn forward(mut user: UnixStream, uid: u32) -> io::Result<()> {
+    // First watch, then look, so that nothing in between is missed.
+    let logins = Logins::watch()?;
+    if !at_the_screen(uid) {
+        return Ok(());
+    }
     let mut device =
         OpenOptions::new().read(true).write(true).custom_flags(NONBLOCK).open("/dev/uhid")?;
-    device.write_all(&create_event(uid))?;
+    device.write_all(&create_event())?;
     // A program that stops reading must not keep us waiting.
     user.set_write_timeout(Some(Duration::from_secs(2)))?;
     let mut event = vec![0; EVENT_LEN];
     let mut reports = Vec::with_capacity(MAX_BACKLOG);
     loop {
-        let (from_user, from_device) = {
-            let mut fds = [PollFd::new(&user, PollFlags::IN), PollFd::new(&device, PollFlags::IN)];
+        let (from_user, from_device, from_logins) = {
+            let mut fds = [
+                PollFd::new(&user, PollFlags::IN),
+                PollFd::new(&device, PollFlags::IN),
+                PollFd::from_borrowed_fd(logins.fd(), PollFlags::IN),
+            ];
             match poll(&mut fds, None) {
                 Err(rustix::io::Errno::INTR) => continue,
                 result => result?,
             };
-            (!fds[0].revents().is_empty(), !fds[1].revents().is_empty())
+            let [user, device, logins] = fds.map(|fd| !fd.revents().is_empty());
+            (user, device, logins)
         };
+        if from_logins {
+            logins.flush();
+            if !at_the_screen(uid) {
+                return device.write_all(&DESTROY.to_ne_bytes());
+            }
+        }
         if from_device {
             // The kernel holds 32 events and drops the rest, but a browser may
             // write faster than we pass it on. So fetch everything before passing it on.
@@ -200,7 +258,7 @@ fn refusal(kind: u32, id: &[u8], len: usize) -> Vec<u8> {
     event
 }
 
-fn create_event(uid: u32) -> Vec<u8> {
+fn create_event() -> Vec<u8> {
     let mut event = CREATE2.to_ne_bytes().to_vec();
     let mut text = |text: &str, len: usize| {
         let end = event.len() + len;
@@ -209,9 +267,10 @@ fn create_event(uid: u32) -> Vec<u8> {
     };
     text("linux-pin-tpm passkeys", 128);
     text("linux-pin-tpm", 64);
-    text(&format!("uid-{uid}"), 64);
+    // Everyone can read this, so it does not say whose key it is.
+    text("", 64);
     event.extend((DESCRIPTOR.len() as u16).to_ne_bytes());
-    event.extend(BUS_VIRTUAL.to_ne_bytes());
+    event.extend(BUS_USB.to_ne_bytes());
     event.extend([0; 16]); // vendor, product, version, country
     event.extend(DESCRIPTOR);
     event

@@ -9,7 +9,10 @@ use ciborium::Value;
 use linux_pin_tpm_proto::Pin;
 use sha2::{Digest, Sha256};
 use std::{
-    sync::{Mutex, atomic::AtomicBool},
+    sync::{
+        Mutex,
+        atomic::{AtomicBool, Ordering},
+    },
     time::{Duration, Instant},
 };
 
@@ -120,6 +123,9 @@ impl<K: Keys, A: Ask> Authenticator<K, A> {
         let site = site(text(get(request, 2).and_then(|r| field(r, "id")))?)?;
         let user = get(request, 3).ok_or(MISSING_PARAMETER)?;
         let user_id = field(user, "id").and_then(Value::as_bytes).ok_or(MISSING_PARAMETER)?;
+        if user_id.len() > 64 {
+            return Err(INVALID_PARAMETER);
+        }
         let user_name = label(field(user, "name"));
         let display_name = label(field(user, "displayName"));
         let algorithms = get(request, 4).and_then(Value::as_array).ok_or(MISSING_PARAMETER)?;
@@ -140,9 +146,15 @@ impl<K: Keys, A: Ask> Authenticator<K, A> {
         let known = self.passkeys(&site)?;
         if known.iter().any(|p| listed(get(request, 5), &p.id.0)) {
             // Only after someone looked, so that a website cannot find out by itself.
-            self.ask.tell(&question, cancel, "exists");
-            return Err(CREDENTIAL_EXCLUDED);
+            return Err(match self.ask.tell(&question, cancel, "exists") {
+                Refusal::Seen => CREDENTIAL_EXCLUDED,
+                other => code(other),
+            });
         }
+        // Only then may it take the place of an older one, says the protocol: a
+        // website can want several for one account. For SSH all keys have the same
+        // account, and the older one may be the way into another server.
+        let replace = option(get(request, 7), "rk") == Some(true) && !site.starts_with(SSH);
         let mut made = None;
         let mut attempt = |_, pin: &Pin| {
             let key = self.keys.create(pin)?;
@@ -160,7 +172,11 @@ impl<K: Keys, A: Ask> Authenticator<K, A> {
                 display_name: display_name.clone(),
                 key: Hex(key.blob),
             };
-            self.store.add(passkey).map_err(|e| {
+            if cancel.load(Ordering::Relaxed) {
+                // The website will not hear of this one, so the older one must stay.
+                return Err(KeyError::Other);
+            }
+            self.store.add(passkey, replace).map_err(|e| {
                 eprintln!("cannot save the passkey: {e}");
                 KeyError::Other
             })?;
@@ -249,7 +265,7 @@ fn code(refusal: Refusal) -> u8 {
         Refusal::Cancelled => KEEPALIVE_CANCEL,
         Refusal::TimedOut => USER_ACTION_TIMEOUT,
         Refusal::Blocked => UV_BLOCKED,
-        Refusal::Failed => OTHER,
+        Refusal::Failed | Refusal::Seen => OTHER,
     }
 }
 
@@ -299,6 +315,16 @@ fn label(value: Option<&Value>) -> String {
     let text = value.and_then(Value::as_text).unwrap_or_default();
     let odd = |c: char| {
         c.is_control()
+            || matches!(
+                c,
+                '\u{ad}'
+                    | '\u{61c}'
+                    | '\u{115f}'
+                    | '\u{1160}'
+                    | '\u{3164}'
+                    | '\u{ffa0}'
+                    | '\u{e0000}'..='\u{e007f}'
+            )
             || matches!(c, '\u{200b}'..='\u{200f}' | '\u{2028}'..='\u{202e}' | '\u{2060}'..='\u{2069}' | '\u{feff}')
     };
     text.chars().filter(|c| !odd(*c)).take(64).collect()

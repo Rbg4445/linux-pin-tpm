@@ -1,0 +1,13 @@
+#!/bin/sh
+# The files that ./setup.sh install leaves in /etc and /usr/local come before those of
+# the package, so its programs, and their updates, would never run.
+set -e
+if [ -e /etc/systemd/system/linux-pin-tpmd.service ]; then
+    cat >&2 <<'TEXT'
+PinGuin is already installed with setup.sh. Remove that first, in its folder:
+    ./setup.sh uninstall
+This also deletes the PINs and makes their passkeys useless, so remove those from the
+websites before.
+TEXT
+    exit 1
+fi

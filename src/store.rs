@@ -61,7 +61,8 @@ impl Store {
         }))
     }
 
-    /// Not synced: on a busy disk that can take longer than a login may wait.
+    /// Only synced when a block begins, since nobody waits for an answer then. On a
+    /// busy disk it can take longer than a login may wait.
     /// The count still survives a crash of the daemon. After a power cut an
     /// older count may return, but the TPM's own counter is persistent.
     pub fn set_record(&self, uid: u32, record: Option<&Record>) -> Result<()> {
@@ -70,7 +71,8 @@ impl Store {
         };
         let mut data = [r.failures.to_be_bytes(), r.lockouts.to_be_bytes()].concat();
         data.extend(r.locked_until.to_be_bytes());
-        self.write(&format!("{uid}.fails"), &data, false)
+        let begins = r.failures == 0 && r.locked_until > 0;
+        self.write(&format!("{uid}.fails"), &data, begins)
     }
 
     /// Only for a message to the user, so an unreadable file counts as none.

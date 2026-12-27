@@ -3,5 +3,5 @@
 # hand could lock them out, so then the package stays.
 set -e
 case $1 in
-    remove | deconfigure) linux-pin-tpm-setup off ;;
+    remove | deconfigure) /usr/bin/linux-pin-tpm-setup off ;;
 esac

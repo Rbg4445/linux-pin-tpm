@@ -5,7 +5,7 @@ use crate::keys::KeyError;
 use linux_pin_tpm_proto::Pin;
 use serde::Serialize;
 use std::{
-    io::{self, BufRead, BufReader, Write},
+    io::{self, Read, Write},
     os::{fd::OwnedFd, unix::net::UnixStream},
     path::{Path, PathBuf},
     process::{Child, Command},
@@ -43,6 +43,8 @@ pub enum Refusal {
     TimedOut,
     Blocked,
     Failed,
+    /// Nothing was asked, and the user has read why.
+    Seen,
 }
 
 /// Tries the PIN on the chosen account.
@@ -57,7 +59,7 @@ pub trait Ask: Send + Sync {
         attempt: &mut Attempt,
     ) -> Result<(), Refusal>;
     /// Says why there is nothing to ask.
-    fn tell(&self, question: &Question, cancel: &AtomicBool, problem: &'static str);
+    fn tell(&self, question: &Question, cancel: &AtomicBool, problem: &'static str) -> Refusal;
 }
 
 pub struct Window {
@@ -73,6 +75,8 @@ enum Message<'a> {
     Done,
     /// Shown until the user closes the window.
     Problem(&'static str),
+    /// The website that a problem is about.
+    About(&'a str),
 }
 
 struct Running {
@@ -115,7 +119,7 @@ impl Running {
 impl Window {
     fn run(
         &self,
-        first: &Message,
+        first: &[Message],
         cancel: &AtomicBool,
         attempt: &mut Attempt,
     ) -> Result<(), Refusal> {
@@ -128,15 +132,13 @@ impl Window {
         };
         let (sender, answers) = channel();
         thread::spawn(move || {
-            let mut output = BufReader::with_capacity(64, output);
-            loop {
-                let mut line = Zeroizing::new(String::with_capacity(64));
-                if !output.read_line(&mut line).is_ok_and(|n| n > 0) || sender.send(line).is_err() {
+            while let Some(line) = read_line(&output) {
+                if sender.send(line).is_err() {
                     return;
                 }
             }
         });
-        if !window.say(first) {
+        if !first.iter().all(|message| window.say(message)) {
             window.close();
             return Err(Refusal::Failed);
         }
@@ -154,7 +156,7 @@ impl Window {
                 Err(RecvTimeoutError::Disconnected) => break Refusal::Denied,
             };
             let Some((account, pin)) = parse(&line) else {
-                break Refusal::Denied;
+                break if line.trim_end() == "seen" { Refusal::Seen } else { Refusal::Denied };
             };
             match attempt(account, &pin) {
                 Ok(()) => {
@@ -190,11 +192,28 @@ impl Ask for Window {
         cancel: &AtomicBool,
         attempt: &mut Attempt,
     ) -> Result<(), Refusal> {
-        self.run(&Message::Question(question), cancel, attempt)
+        self.run(&[Message::Question(question)], cancel, attempt)
     }
 
-    fn tell(&self, _: &Question, cancel: &AtomicBool, problem: &'static str) {
-        let _ = self.run(&Message::Problem(problem), cancel, &mut |_, _| Err(KeyError::Other));
+    fn tell(&self, about: &Question, cancel: &AtomicBool, problem: &'static str) -> Refusal {
+        let messages = [Message::About(&about.site), Message::Problem(problem)];
+        self.run(&messages, cancel, &mut |_, _| Err(KeyError::Other))
+            .err()
+            .unwrap_or(Refusal::Failed)
+    }
+}
+
+/// Byte by byte, since a buffer in between would keep the PIN.
+fn read_line(mut from: impl Read) -> Option<Zeroizing<String>> {
+    let mut line = Zeroizing::new(String::with_capacity(64));
+    loop {
+        let mut byte = Zeroizing::new([0]);
+        from.read_exact(&mut *byte).ok()?;
+        match byte[0] {
+            b'\n' => return Some(line),
+            b if b.is_ascii() && line.len() < 64 => line.push(b.into()),
+            _ => return None,
+        }
     }
 }
 
@@ -206,7 +225,27 @@ fn parse(line: &str) -> Option<(usize, Pin)> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::fs;
+    use std::{fs, os::unix::fs::PermissionsExt};
+
+    /// A website must not find out about a passkey while nobody is there.
+    #[test]
+    fn only_a_click_counts_as_seen() {
+        let dir = std::env::temp_dir().join(format!("lpt-seen-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let program = dir.join("window");
+        let question = Question { create: true, site: "example.com".into(), accounts: Vec::new() };
+        for (answer, expected) in [("echo seen", Refusal::Seen), ("exit", Refusal::Denied)] {
+            let script = format!(
+                "#!/bin/sh\nread -r a; read -r b\n[ \"$a$b\" = '{}' ] || echo pin\n{answer}\n",
+                r#"{"about":"example.com"}{"problem":"exists"}"#
+            );
+            fs::write(&program, script).unwrap();
+            fs::set_permissions(&program, fs::Permissions::from_mode(0o755)).unwrap();
+            let window = Window { program: program.clone() };
+            assert_eq!(window.tell(&question, &AtomicBool::new(false), "exists"), expected);
+        }
+        fs::remove_dir_all(dir).unwrap();
+    }
 
     #[test]
     fn nobody_can_open_the_way_the_pin_takes() {

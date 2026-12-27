@@ -63,7 +63,8 @@ usage() {
 USAGE
         [ $PACKAGED = no ] || echo "  off                 her şeyi kapat ama PIN'leri sakla"
         cat <<USAGE
-  uninstall           her şeyi geri al ve bütün PIN'leri sil
+  uninstall           her şeyi geri al, bütün PIN'leri ve onlarla
+                      passkey'leri sil
   status              neyin açık olduğunu göster
   report              hata bildirimi için gerekenleri yaz; isim ve PIN içermez
 
@@ -84,7 +85,8 @@ usage: linux-pin-tpm-setup <command>
   enable  passkey     offer passkeys behind the PIN to browsers (experimental)
   disable passkey     stop that; the passkeys stay in ~/.local/share/linux-pin-tpm
   off                 turn everything off but keep the PINs
-  uninstall           turn everything off and delete all PINs
+  uninstall           turn everything off and delete all PINs, and with
+                      them the passkeys
   status              show what is in use
   report              print what a bug report needs; no names, no PINs
 
@@ -102,7 +104,8 @@ usage: ./setup.sh <command>
   disable WHERE       use only the password there
   enable  passkey     offer passkeys behind the PIN to browsers (experimental)
   disable passkey     stop that; the passkeys stay in ~/.local/share/linux-pin-tpm
-  uninstall           undo everything and delete all PINs
+  uninstall           undo everything and delete all PINs, and with them
+                      the passkeys
   status              show what is in use
   report              print what a bug report needs; no names, no PINs
 
@@ -153,13 +156,22 @@ own_sudo_i() {
     [ -e /etc/pam.d/sudo-i ] && ! grep -qE '^[^#]*(include|substack)[[:space:]]+sudo([[:space:]]|$)' /etc/pam.d/sudo-i
 }
 
-enabled() { grep -qsF "$MODULE" "$(pam_file "$1")"; }
+enabled() { grep -qs "^[^#]*$MODULE" "$(pam_file "$1")"; }
+
+# Modules that must also agree, but which the PIN skips, being asked first.
+skipped() {
+    sed -nE 's/^[[:space:]]*-?auth[[:space:]]+(required|requisite|\[[^]]*\])[[:space:]]+([^[:space:]]*\/)?(pam_[a-z0-9_]+\.so).*/\3/p' "$1" |
+        grep -vxE 'pam_(env|unix|deny|permit|selinux_permit|faillock|faildelay|nologin|linux_pin_tpm)\.so' | sort -u | tr '\n' ' ' || true
+}
 
 # Without our lines.
-stripped() { awk -v mark="$MARK" '$0 == mark { skip = 1; next } skip { skip = 0; next } 1' "$1"; }
+stripped() {
+    awk -v mark="$MARK" -v line="$LINE" \
+        '$0 == mark { after = 1; next } after && $0 == line { after = 0; next } { after = 0 } 1' "$1"
+}
 
 enable() {
-    local file source tmp
+    local file source tmp others
     file=$(pam_file "$1")
     enabled "$1" && { say "$1 already offers the PIN" "$1 zaten PIN soruyor"; return; }
     # A module that cannot be loaded must never get into a PAM file.
@@ -184,6 +196,9 @@ enable() {
     put "$(stat -c %a "$source")" "$tmp" "$file"
     rm -f "$tmp"
     say "$1 offers the PIN ($file)" "$1 artık PIN soruyor ($file)"
+    others=$(skipped "$file")
+    [ -z "$others" ] || say "note: the PIN is enough by itself there; it skips $others" \
+        "dikkat: orada PIN tek başına yeter, şunlar atlanır: $others"
 }
 
 disable() {
@@ -192,7 +207,7 @@ disable() {
     enabled "$1" || return 0
     tmp=$(mktemp)
     stripped "$file" >"$tmp"
-    if grep -qF "$MODULE" "$tmp"; then
+    if grep -q "^[^#]*$MODULE" "$tmp"; then
         rm -f "$tmp"
         die "$file names $MODULE in a line this script did not write; remove it yourself" \
         "$file içindeki $MODULE satırını bu betik yazmadı; o satırı kendin sil"
@@ -205,6 +220,8 @@ disable() {
         rm -f "$file"
     else
         put "$(stat -c %a "$file")" "$tmp" "$file"
+        [ -z "$source" ] || say "$file stays, because it differs from $source by now; delete it if you did not change it" \
+        "$file duruyor, çünkü artık $source ile aynı değil; sen değiştirmediysen sil"
     fi
     rm -f "$tmp"
     say "$1 uses only the password" "$1 yalnızca şifre soruyor"
@@ -226,6 +243,8 @@ enable_passkey() {
     systemctl enable --quiet linux-pin-tpm-uhid
     systemctl restart linux-pin-tpm-uhid
     systemctl --global enable --quiet linux-pin-tpm-passkey
+    ! enabled sudo && ! enabled admin || say "note: the same PIN now also makes someone administrator; see SECURITY.md" \
+        "dikkat: aynı PIN yönetici izni de veriyor; bak: SECURITY.tr.md"
     say "browsers can use passkeys with the PIN after you log out and in again" \
         "oturumu kapatıp yeniden açınca tarayıcılar PIN'li passkey kullanabilir"
 }
@@ -265,12 +284,12 @@ install_box() {
 copy_box() {
     local new
     # A lock screen that starts between the two moves shows Plasma's own.
-    new=$(mktemp -d "$SHELLS/.linux-pin-tpm.XXXXXX")
-    cp -r kde/metadata.json kde/contents "$new/"
-    chmod -R u=rwX,go=rX "$new"
-    sync -f "$new"
-    rm -rf "${SHELLS:?}/$BOX"
-    mv "$new" "$SHELLS/$BOX"
+    # In an "if", bash does not stop at errors by itself.
+    if ! { new=$(mktemp -d "$SHELLS/.linux-pin-tpm.XXXXXX") && cp -r kde/metadata.json kde/contents "$new/" &&
+        chmod -R u=rwX,go=rX "$new" && sync -f "$new" && rm -rf "${SHELLS:?}/$BOX" && mv "$new" "$SHELLS/$BOX"; }; then
+        [ -z "$new" ] || rm -rf "$new"
+        die "cannot write $SHELLS/$BOX" "$SHELLS/$BOX yazılamadı"
+    fi
 }
 
 check_build() {
@@ -308,7 +327,7 @@ copy_daemon() {
 
 # do_install [passkey] [guided]
 do_install() {
-    local uid=${SUDO_UID:-0} only=
+    local uid=${SUDO_UID:-0} only= pin=0
     if [ "${1:-}" = passkey ]; then
         only=passkey
         shift
@@ -332,11 +351,17 @@ do_install() {
         "servis başlamıyor; bak: journalctl -u linux-pin-tpmd"
     say "daemon installed and running" "servis kuruldu ve çalışıyor"
 
+    # Setting a PIN over an old one makes all passkeys useless, so only where the
+    # daemon says that there is none. It also answers 2, while the PIN is blocked.
+    [ "$uid" = 0 ] || $BIN/linux-pin-tpm status --uid "$uid" >/dev/null 2>&1 || pin=$?
     if [ "$uid" = 0 ]; then
         say "no PIN set, since root has none; run: sudo linux-pin-tpm set-pin --uid UID" \
         "root için PIN olmaz, bu yüzden belirlenmedi; çalıştır: sudo linux-pin-tpm set-pin --uid UID"
-    elif $BIN/linux-pin-tpm status --uid "$uid" >/dev/null 2>&1; then
+    elif [ $pin = 0 ] || [ $pin = 2 ]; then
         say "your PIN is unchanged" "PIN'in değişmedi"
+    elif [ $pin != 4 ]; then
+        die "cannot tell whether you have a PIN, so it is unchanged; see: journalctl -u linux-pin-tpmd" \
+        "PIN'in olup olmadığı anlaşılamadı, bu yüzden dokunulmadı; bak: journalctl -u linux-pin-tpmd"
     elif [ "${1:-}" = guided ]; then
         say "a window will help you to choose your PIN" \
         "PIN'ini açılacak pencerede belirleyeceksin"
@@ -376,7 +401,7 @@ do_off() {
     disable kde
     # A "required" line someone added by hand would lock them out.
     local others
-    others=$(grep -lsF "$MODULE" /etc/pam.d/* /etc/pam.conf /usr/lib/pam.d/* || true)
+    others=$(grep -ls "^[^#]*$MODULE" /etc/pam.d/* /etc/pam.conf /usr/lib/pam.d/* || true)
     [ -z "$others" ] || die "still used by these files; remove the lines yourself first:"$'\n'"$others" \
         "şu dosyalar hâlâ kullanıyor; önce o satırları kendin sil:"$'\n'"$others"
     rm -f "$KWIN"
@@ -387,12 +412,15 @@ do_off() {
 
 do_uninstall() {
     do_off
-    [ ! -e $UNIT ] || systemctl clean --what=state linux-pin-tpmd ||
-        say "could not delete /var/lib/private/linux-pin-tpm" \
-        "/var/lib/private/linux-pin-tpm silinemedi"
+    local pins="all PINs are deleted, which makes their passkeys and SSH keys useless" \
+        pinler="bütün PIN'ler silindi, onlara bağlı passkey'ler ve SSH anahtarları artık çalışmaz"
+    if [ -e $UNIT ] && ! systemctl clean --what=state linux-pin-tpmd; then
+        pins="but the PINs could NOT be deleted; they are in /var/lib/private/linux-pin-tpm"
+        pinler="ama PIN'ler SİLİNEMEDİ; /var/lib/private/linux-pin-tpm içindeler"
+    fi
     if [ $PACKAGED = yes ]; then
-        say "everything is off and all PINs are deleted; now remove the package" \
-        "her şey kapatıldı ve bütün PIN'ler silindi; şimdi paketi kaldır"
+        say "everything is off; $pins" "her şey kapatıldı; $pinler"
+        say "now remove the package" "şimdi paketi kaldır"
         return
     fi
     rm -rf "${SHELLS:?}/$BOX"
@@ -405,8 +433,9 @@ do_uninstall() {
     # Left over if the power failed while installing.
     rm -rf "$(module_dir)"/.linux-pin-tpm.?????? $BIN/.linux-pin-tpm.?????? \
         /etc/pam.d/.linux-pin-tpm.?????? /etc/systemd/system/.linux-pin-tpm.?????? \
+        /etc/systemd/user/.linux-pin-tpm.?????? "$(dirname "$KWIN")"/.linux-pin-tpm.?????? \
         "$(dirname $SETTINGS)"/.linux-pin-tpm.?????? "$SHELLS"/.linux-pin-tpm.??????
-    say "removed, together with all PINs" "kaldırıldı, bütün PIN'ler silindi"
+    say "removed; $pins" "kaldırıldı; $pinler"
 }
 
 do_status() {
@@ -454,6 +483,13 @@ case $command in
     *) usage ;;
 esac
 
+# As far as the installed program can tell; before 0.8 it answered 3.
+no_pin() {
+    local answer=0
+    $BIN/linux-pin-tpm status >/dev/null 2>&1 || answer=$?
+    [ $answer != 0 ] && [ $answer != 2 ]
+}
+
 if [ "$(id -u)" != 0 ]; then
     # Not as root: building runs code from all dependencies.
     if [ "$PACKAGED $command" = "no install" ]; then
@@ -473,7 +509,7 @@ if [ "$(id -u)" != 0 ]; then
     window=$BIN/linux-pin-tpm-dialog
     [ $PACKAGED != no ] || window=target/release/linux-pin-tpm-dialog
     if [[ "$*" = install || "$*" = "install passkey" ]] && [ -n "${WAYLAND_DISPLAY:-}${DISPLAY:-}" ] && [ -e "$window" ] &&
-        ! ldd "$window" | grep -q 'not found' && ! $BIN/linux-pin-tpm status >/dev/null 2>&1; then
+        ! ldd "$window" | grep -q 'not found' && no_pin; then
         sudo -- "$(readlink -f "$0")" "$@" guided
         $BIN/linux-pin-tpm welcome || true
         $BIN/linux-pin-tpm status >/dev/null 2>&1 ||

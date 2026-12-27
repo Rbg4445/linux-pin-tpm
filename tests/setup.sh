@@ -11,6 +11,10 @@ if [ "${1:-}" != inside ]; then
     exec unshare "${user[@]}" --mount --propagation private -- "$PWD/tests/setup.sh" inside
 fi
 
+# Without a namespace of its own this would replace the real files.
+[ "$(readlink /proc/self/ns/mnt)" != "$(readlink /proc/$PPID/ns/mnt 2>/dev/null)" ] ||
+    { echo "run it without \"inside\""; exit 1; }
+
 PAM=/etc/pam.d
 MODULE=pam_linux_pin_tpm.so
 for modules in /usr/lib/x86_64-linux-gnu/security /usr/lib/aarch64-linux-gnu/security \
@@ -92,6 +96,23 @@ refuses disable sudo
 refuses off
 [ "$(cat $PAM/sudo)" = "auth required $MODULE" ] || fail "changed a line it did not write"
 
+start "lines next to ours"
+printf 'auth required pam_env.so\nauth required pam_u2f.so cue\nauth include system-auth\n' >$PAM/sudo
+cp -a $PAM /run/before
+setup enable sudo || fail "enable: $(cat /run/out)"
+grep -q 'pam_u2f.so' /run/out && ! grep -q 'pam_env.so' /run/out || fail "does not say what the PIN skips: $(cat /run/out)"
+# Someone deleted our line but not the comment; the next line is theirs.
+sed -i "/^-auth/d" $PAM/sudo
+sed -i '$a -auth sufficient pam_linux_pin_tpm.so' $PAM/sudo
+refuses disable sudo
+grep -q '^auth required pam_env.so' $PAM/sudo || fail "deleted a line that is not ours"
+printf '#auth required %s\nauth include system-auth\n' $MODULE >$PAM/sudo
+cp $PAM/sudo /run/before/sudo
+setup enable sudo || fail "enable: $(cat /run/out)"
+[ "$(count sudo)" = 2 ] || fail "took a comment for our line"
+setup disable sudo || fail "disable: $(cat /run/out)"
+same "a comment"
+
 start "a module that does not load"
 echo 'auth include system-auth' >$PAM/sudo
 echo broken >$modules/$MODULE
@@ -159,6 +180,15 @@ again install && fail "the copy cannot install"
 setup install passkey || fail "install passkey again: $(cat /run/out)"
 [ "$(count sudo)" = 1 ] || fail "install passkey turned sudo off"
 [ "$(stat -c %a /usr/local/bin/linux-pin-tpm-setup)" = 755 ] || fail "anyone may change the copy"
+# An update sets a PIN only if there is none: a new one makes all passkeys useless.
+for answer in 0 2 3 4 127; do
+    printf '#!/bin/bash\necho "$1" >>/run/calls\n[ "$1" != status ] || exit %s\n' $answer >target/release/linux-pin-tpm
+    : >/run/calls
+    SUDO_UID=1000 setup install && done=yes || done=no
+    grep -q set-pin /run/calls && set=yes || set=no
+    case $answer in 0 | 2) expected="yes no" ;; 4) expected="yes yes" ;; *) expected="no no" ;; esac
+    [ "$done $set" = "$expected" ] || fail "update with status $answer: $done $set, $(cat /run/out)"
+done
 setup uninstall || fail "uninstall: $(cat /run/out)"
 same uninstall
 left=$(find $modules /usr/local /etc/systemd -name '*pin*tpm*')

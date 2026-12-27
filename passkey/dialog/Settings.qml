@@ -90,7 +90,8 @@ Window {
             blocked: theme.say("Too many wrong PINs. Try again later.", "Çok fazla yanlış PIN girildi. Daha sonra yeniden dene."),
             tpm: theme.say("The TPM has changed. Set the PIN up again.", "TPM değişmiş. PIN'i baştan kurman gerekiyor."),
             cancelled: theme.say("Not allowed, so nothing was changed.", "İzin verilmedi, hiçbir şey değişmedi.")
-        }[message.result] ?? theme.say("That did not work. Nothing was changed.", "Olmadı. Hiçbir şey değişmedi.")
+        }[message.result] ?? (returnTo === "first" ? theme.say("That did not work. No PIN was set.", "Olmadı. PIN belirlenmedi.")
+            : theme.say("That did not work. If the old PIN is refused now, try the new one.", "Olmadı. Eski PIN artık kabul edilmezse yenisini dene."))
 
         if (message.result === "ok") {
             open("home")

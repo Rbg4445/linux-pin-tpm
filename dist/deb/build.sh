@@ -3,6 +3,7 @@
 # matching Ubuntu. Do not run it as root. Needs:
 #   cargo g++ pkg-config libtss2-dev libpam0g-dev libsystemd-dev qt6-declarative-dev dpkg-dev
 set -euo pipefail
+[ "$(id -u)" != 0 ] || { echo "do not run this as root" >&2; exit 1; }
 here=$PWD
 cd "$(dirname "$(readlink -f "$0")")/../.."
 version=$(sed -n '/^\[workspace.package\]/,/^\[/s/^version = "\(.*\)"/\1/p' Cargo.toml)
@@ -65,5 +66,5 @@ Description: sign in with a PIN that the TPM 2.0 chip checks (experimental)
  .
  Installing the package turns nothing on; run linux-pin-tpm-setup for that.
 CONTROL
-install -m755 dist/deb/postinst dist/deb/prerm dist/deb/postrm "$root/DEBIAN"
+install -m755 dist/deb/preinst dist/deb/postinst dist/deb/prerm dist/deb/postrm "$root/DEBIAN"
 dpkg-deb --root-owner-group --build "$root" "$here/pinguin_$version-1_$arch.deb"

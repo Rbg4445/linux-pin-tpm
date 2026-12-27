@@ -6,10 +6,10 @@
 
 | Kişi | Yapabildiği | Yapamaması gereken |
 |---|---|---|
-| Başka bir yerel kullanıcı | Sokete bağlanmak; kendi PIN'ini yanlış girerek TPM'in ortak sayacını doldurup herkesi bir süre şifreye düşürmek | Başkasının PIN'ini denemek, öğrenmek veya durumunu görmek |
+| Başka bir yerel kullanıcı | Sokete bağlanmak; kendi PIN'ini yanlış girerek TPM'in ortak sayacını doldurup, buna devam ettiği sürece herkesi şifreye düşürmek | Başkasının PIN'ini denemek, öğrenmek veya durumunu görmek |
 | Kullanıcının hesabında çalışan program | PIN denemek: art arda 5 yanlışta engellenir | TPM'e doğrudan ulaşmak, PIN'i öğrenmeden `sudo` almak |
 | Kullanıcının hesabına SSH ile giren kişi | Yukarıdaki satırla aynı. SSH'ta PIN sorulmaması kolaylıktır, aşılabilir | Yukarıdaki satırla aynı |
-| TPM'in yerine geçen veya araya giren biri | PIN'i kullanılamaz yapmak | Yanlış PIN'i doğru göstermek, PIN'i öğrenmek |
+| TPM'in yerine geçen veya araya giren biri | PIN'i kullanılamaz yapmak | Yanlış PIN'i doğru göstermek, PIN'i öğrenmek, TPM'e PIN'in yazıldığı işten başkasını imzalatmak |
 | `root` | Her şey | - |
 
 ## Korunan kurallar
@@ -24,6 +24,7 @@
    modülü bağlantının öbür ucunda kimin olduğuna kendisi bakar.
 5. Yanlış deneme, TPM'e sorulmadan önce sayılır. 5 yanlıştan sonra kullanıcı 5
    dakika engellenir; her yeni engel iki kat uzar (en çok 24 saat).
+   Bilgisayarın saatini ileri almak, yeniden başlatılmadıkça engeli bitirmez.
 6. Engeli süre, doğru PIN veya `root` kaldırır. Şifreyle giriş kaldırmaz.
 7. PAM modülündeki her sorun şifreye düşer; modül hiçbir hatada izin vermez.
 8. PIN, iş bitince servisin ve PAM modülünün belleğinde kalmaz. TPM kütüphanesi
@@ -36,7 +37,8 @@
 10. Kullanıcılar, klavye de oluşturabilen `/dev/uhid` dosyasını almaz.
     `linux-pin-tpm-uhid` yalnızca bir güvenlik anahtarı oluşturur, onu da yalnızca
     PIN'i olan ve ekran başında oturan kullanıcıya. Sistem her güvenlik anahtarını o
-    kişinin tarayıcısına verdiği için başkaları anahtar ekleyememelidir.
+    kişinin tarayıcısına verdiği için başkaları anahtar ekleyememelidir: sahibi oturumu
+    kapatınca veya ekrana başkası geçince anahtar hemen kaldırılır.
 
 ## Korumadıkları
 
@@ -52,8 +54,10 @@
   birinde kullanın: `./setup.sh disable sudo`. Bunların hepsi yönetici izni
   pencereleri (`admin`) için de geçerlidir.
 - **Bilgisayara girildiyse şifre değiştirmek yetmez.** PIN geçerli kalır. Her hesap
-  için `sudo linux-pin-tpm remove --uid NUMARA` da çalıştırın. Bu, passkey'leri
-  kullanılmaz yapar; önce onları sitelerden kaldırın. Servis, PIN'i kimin koyduğunu
+  için `sudo linux-pin-tpm remove --uid NUMARA` da çalıştırın; passkey'leri ve SSH
+  anahtarlarını da sitelerden ve sunuculardan kaldırın. En önemlisi budur: `root` olup
+  dosyaları kopyalamış biri, burada ne değiştirirseniz değiştirin, eski PIN ile onları
+  bu bilgisayarda kullanabilir. Servis, PIN'i kimin koyduğunu
   ve sildiğini günlüğe yazar.
 - **Yazabildiğiniz bir klasörden kurmak.** Hesabınızdaki kötü amaçlı program,
   `sudo` ile kurmanızdan önce `setup.sh` dosyasını veya derlenen programları
@@ -63,16 +67,25 @@
   Program aynı siteyi tarayıcınızdan hemen önce isterse bu da yetmez: PIN'iniz sizin
   değil onun girişini imzalar. Donanım anahtarlarında da böyledir. Hangi
   sitelerde passkey olduğu `~/.local/share/linux-pin-tpm` içinde okunabilir.
-- **Aynı bilgisayardaki başkaları.** Sistem, güvenlik anahtarlarını ekran başındaki
-  kullanıcıya verir. Kullanıcı değiştirince diğeri de anahtarınıza istek
-  gönderebilir, ama PIN'iniz olmadan imza alamaz.
-- **Şifresiz disk.** Diski söken biri dosyaları okuyabilir ve sistemi değiştirebilir.
+- **Sessizce soran siteler.** Passkey'iniz olan bir site, donanım anahtarlarında olduğu
+  gibi, pencere açılmadan bu bilgisayarda passkey'i olduğunu öğrenebilir.
+- **Diski şifresiz bir bilgisayarın çalınması.** Hırsız bilgisayarı başka bir sistemle
+  açıp PIN'leri doğrudan TPM'de deneyebilir; servis ve 5 deneme sınırı orada yoktur.
+  TPM'in kilit şifresi boşsa, ki genellikle öyledir, TPM'in kendi sınırı da durdurmaz:
+  `root` olan herkes sayacı sıfırlayabilir. 6 haneli bir PIN böyle bulunabilir ve
+  passkey'ler ile SSH anahtarları o bilgisayarda kullanılabilir. Diski şifreleyin.
+  Şifrelemiyorsanız rastgele 12 hane kullanın ve bilgisayar kaybolursa passkey'leri
+  sitelerden kaldırın. Bilgisayar olmadan yalnızca disk PIN'i ele vermez, sadece hangi
+  sitelerde passkey olduğunu gösterir.
   PIN'in anahtarı açılış bütünlüğüne (PCR) bağlı değildir; TPM değiştirilmiş bir
   sistemi ayırt etmez.
 - **Kayıt anı.** İlk PIN tanımlanırken TPM'in yerinde başka bir şey varsa
   anlaşılmaz.
 - **`--insecure-swtpm`.** Bu makinedeki her program simülatöre bağlanıp içindeki
   sırları kopyalayabilir, yerine geçebilir. Yalnızca test içindir.
+- **Aynı PAM dosyasındaki başka koşullar.** Doğru PIN tek başına yeter. `pam_u2f` gibi
+  ikinci bir adım veya `pam_wheel` gibi bir kural eklediyseniz PIN onu atlar.
+  `setup.sh enable` orada bulduğu modülleri yazar, ama başka dosyadan eklenenlere bakmaz.
 - **Kilitlenen hesap.** `passwd -l`, `sudo`'da PIN'i de durdurur. Kilit ekranı
   kullanıcı olarak çalıştığı için bunu göremez; zaten açık olan oturuma dönülür.
   `pam_faillock` PIN'i durdurmaz. Hesabı kapatırken ayrıca

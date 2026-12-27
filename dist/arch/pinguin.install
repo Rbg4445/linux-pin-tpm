@@ -12,5 +12,5 @@ TEXT
 
 post_remove() {
     [ ! -e /var/lib/private/linux-pin-tpm ] ||
-        echo 'The PINs are still in /var/lib/private/linux-pin-tpm; delete it if you do not need them.'
+        echo 'The PINs are still in /var/lib/private/linux-pin-tpm; without them their passkeys are useless.'
 }

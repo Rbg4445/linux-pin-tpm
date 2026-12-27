@@ -149,7 +149,11 @@ fn password_locked(name: &CStr) -> bool {
     let result = unsafe {
         libc::getspnam_r(name.as_ptr(), &mut entry, buffer.as_mut_ptr(), buffer.len(), &mut found)
     };
-    // No entry: the account comes from elsewhere, for example LDAP.
+    // No entry: the account comes from elsewhere, for example LDAP. But if root
+    // cannot tell, the password decides.
+    if result != 0 && result != libc::ENOENT {
+        return unsafe { libc::geteuid() } == 0;
+    }
     result == 0
         && !found.is_null()
         && !entry.sp_pwdp.is_null()
@@ -176,7 +180,7 @@ fn may_use_pin(pam: &Pam, name: &CStr, uid: u32) -> bool {
         }
         && pam.item(ffi::PAM_RHOST).is_none_or(|h| h.is_empty())
         && !password_locked(name)
-        && session::is_local(uid)
+        && session::is_local(uid, None)
 }
 
 fn ask(socket: &Path, op: Op, uid: u32, pin: Option<Pin>, seconds: u64) -> Option<(Status, u8)> {

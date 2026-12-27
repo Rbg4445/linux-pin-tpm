@@ -26,7 +26,7 @@ usage: linux-pin-tpm <set-pin|verify|status|reset|remove> [--uid UID] [--stdin] 
 --uid    act on this account instead of the caller's (root)
 --socket daemon to talk to, for testing
 --stdin  read PINs from standard input, one per line, instead of prompting
-exit codes: 0 ok, 1 wrong PIN, 2 blocked or locked, 3 anything else";
+exit codes: 0 ok, 1 wrong PIN, 2 blocked or locked, 3 anything else, 4 no PIN";
 
 const KULLANIM: &str = "\
 kullanım: linux-pin-tpm <set-pin|verify|status|reset|remove> [--uid UID] [--stdin] [--socket YOL]
@@ -45,7 +45,7 @@ kullanım: linux-pin-tpm <set-pin|verify|status|reset|remove> [--uid UID] [--std
 --uid    komutu çalıştıranın yerine bu hesap (root)
 --socket konuşulacak servis, denemeler için
 --stdin  PIN'leri sormak yerine standart girdiden oku, her satırda bir tane
-çıkış kodları: 0 tamam, 1 yanlış PIN, 2 engelli, 3 diğer her şey";
+çıkış kodları: 0 tamam, 1 yanlış PIN, 2 engelli, 3 diğer her şey, 4 PIN yok";
 
 /// The words in the user's language.
 fn say<'a>(english: &'a str, other: &'a str) -> &'a str {
@@ -134,7 +134,7 @@ fn settings(uid: u32, guide: bool) -> ExitCode {
         let window = own.with_file_name("linux-pin-tpm-dialog");
         let socket = client::DEFAULT_SOCKET.as_ref();
         let setup = own.with_file_name("linux-pin-tpm-setup");
-        let pkexec = "pkexec".as_ref();
+        let pkexec = "/usr/bin/pkexec".as_ref();
         Settings { own: &own, window: &window, setup: &setup, pkexec, socket, uid, guide }
             .run()
             .map_err(|e| {
@@ -246,7 +246,7 @@ fn report(op: Op, reply: Reply) -> ExitCode {
         (Status::TpmLocked, _) => {
             (2, say("the TPM allows no more attempts for now; use your password", "TPM şimdilik denemeye izin vermiyor; şifreni kullan").into())
         }
-        (Status::NotEnrolled, _) => (3, say("no PIN is set", "PIN belirlenmemiş").into()),
+        (Status::NotEnrolled, _) => (4, say("no PIN is set", "PIN belirlenmemiş").into()),
         (Status::Denied, _) => (3, say("not allowed; run as root", "izin yok; root olarak çalıştır").into()),
         (Status::Invalid, _) => (3, say("invalid request", "geçersiz istek").into()),
         (Status::WeakPin, _) => (3, say("that PIN is too easy to guess", "bu PIN kolay tahmin edilir").into()),

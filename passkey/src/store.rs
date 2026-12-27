@@ -1,13 +1,13 @@
 //! Which passkeys there are. No secrets: the TPM encrypted the keys. The list
 //! of websites and accounts is private, though, hence the file mode.
 
-use crate::ctap::SSH;
 use serde::{Deserialize, Serialize};
 use std::{
     fs::{self, DirBuilder, File, OpenOptions},
     io::{self, Write},
     os::unix::fs::{DirBuilderExt, OpenOptionsExt},
     path::PathBuf,
+    sync::Mutex,
 };
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -48,11 +48,12 @@ impl TryFrom<String> for Hex {
 
 pub struct Store {
     dir: PathBuf,
+    writing: Mutex<()>,
 }
 
 impl Store {
     pub fn new(dir: PathBuf) -> Self {
-        Store { dir }
+        Store { dir, writing: Mutex::default() }
     }
 
     pub fn load(&self) -> io::Result<Vec<Passkey>> {
@@ -64,11 +65,12 @@ impl Store {
         }
     }
 
-    /// Replaces an older passkey for the same account. Not for SSH, where all keys
-    /// have the same account, and the older one may be the way into another server.
-    pub fn add(&self, passkey: Passkey) -> io::Result<()> {
+    /// With `replace`, an older passkey for the same account goes.
+    pub fn add(&self, passkey: Passkey, replace: bool) -> io::Result<()> {
+        // Two at once would write over each other.
+        let _one = self.writing.lock().unwrap();
         let mut all = self.load()?;
-        if !passkey.site.starts_with(SSH) {
+        if replace {
             all.retain(|p| p.site != passkey.site || p.user_id != passkey.user_id);
         }
         all.push(passkey);

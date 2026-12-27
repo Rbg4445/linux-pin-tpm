@@ -94,7 +94,15 @@ screen; logging in after a start or as another user still takes the password.
 
 ![KDE lock screen: on / unchanged; sudo: if you turn it on / unchanged; Administrator windows: if you turn it on / unchanged; Passkeys, SSH, Git: if you turn it on / on; Your password: keeps working / keeps working](docs/en/install-modes.svg)
 
-You need a TPM 2.0, systemd and Rust 1.85. Download the repository, then run in it:
+**Ready packages** for Debian 13, Ubuntu 26.04, Fedora and openSUSE are on the
+[release page](https://github.com/Rbg4445/linux-pin-tpm/releases/latest), with the commands
+that install them. You need a TPM 2.0. The package turns nothing on by itself:
+
+    linux-pin-tpm-setup install         # your PIN, and the KDE lock screen
+    linux-pin-tpm-setup enable gnome    # GNOME instead of KDE: its lock screen
+
+**From source**, on any distribution with systemd and Rust 1.85: download the repository,
+then run in it:
 
     ./setup.sh packages      # prints the command that installs what your distribution needs
     ./setup.sh install       # builds, installs, helps you set a PIN, turns it on for the KDE lock screen

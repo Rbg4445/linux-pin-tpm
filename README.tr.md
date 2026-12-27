@@ -88,7 +88,14 @@ bilgisayar açılırken veya kullanıcı değiştirirken yine şifre gerekir.
 
 ![KDE kilit ekranı: açık / değişmez; sudo: istersen açarsın / değişmez; Yönetici izni pencereleri: istersen açarsın / değişmez; Passkey, SSH, Git: istersen açarsın / açık; Şifren: çalışmaya devam eder / çalışmaya devam eder](docs/tr/install-modes.svg)
 
-Gerekenler: TPM 2.0, systemd ve Rust 1.85. Depoyu indirip içinde:
+**Hazır paketler** Debian 13, Ubuntu 26.04, Fedora ve openSUSE için
+[sürüm sayfasında](https://github.com/Rbg4445/linux-pin-tpm/releases/latest), kurma
+komutlarıyla birlikte. TPM 2.0 gerekir. Paket kendiliğinden hiçbir şeyi açmaz:
+
+    linux-pin-tpm-setup install         # PIN'iniz ve KDE kilit ekranı
+    linux-pin-tpm-setup enable gnome    # KDE yerine GNOME kullananlar için: kilit ekranı
+
+**Kaynaktan**, systemd ve Rust 1.85 olan her dağıtımda: depoyu indirip içinde:
 
     ./setup.sh packages      # dağıtımınızda gerekenleri kuran komutu yazar
     ./setup.sh install       # derler, kurar, PIN belirletir, KDE kilit ekranında açar

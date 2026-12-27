@@ -67,7 +67,8 @@ def root(*command):
 
 
 SUDO = ["sudo", "sh", "-c", "echo I am $(id -un)"]
-PKEXEC = ["pkexec", "id", "-un"]
+# As on a desktop, where a program of the user asks. The one inside pkexec runs as root.
+PKEXEC = ["sh", "-c", "pkttyagent --process $$ & sleep 1; pkexec --disable-internal-agent id -un; code=$?; kill $!; exit $code"]
 ROOT = r"(?m)^(I am )?root\r?$"
 
 
@@ -90,6 +91,9 @@ part = open("/var/tmp/part").read().strip()
 if part == "setup":
     forget()
     expect("sudo before: the password", SUDO, (ASK_PASSWORD, PASSWORD), says=ROOT, never="PIN")
+    expect("polkit before: the password", PKEXEC, (ASK_PASSWORD, PASSWORD), says=ROOT, never="PIN")
+    code, output = run(["pkexec", "id", "-un"], (ASK_PASSWORD, PASSWORD))
+    print("note   pkexec with its own question, before:", code, " / ".join(output.split("\r\n")), flush=True)
     forget()
     expect(
         "install, and a first PIN",
@@ -113,6 +117,8 @@ elif part == "logins":
     check("start the daemon", code == 0, output)
 elif part == "restart":
     logins()
+    code, output = run(["pkexec", "id", "-un"], (r"(PIN|Password).*: ", PASSWORD))
+    print("note   pkexec with its own question:", code, " / ".join(output.split("\r\n")), flush=True)
 elif part == "remove":
     remove = "dnf remove -y -q pinguin" if os.path.exists("/usr/bin/dnf") else \
         "zypper -qn remove pinguin" if os.path.exists("/usr/bin/zypper") else "apt-get purge -yq pinguin"

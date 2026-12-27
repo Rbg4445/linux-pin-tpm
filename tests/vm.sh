@@ -68,7 +68,7 @@ install=$(./setup.sh packages)
 install=${install#sudo }
 case $install in
     dnf*) add="dnf install -y -q" build=rpm extra="rpm-build polkit python3 audit tpm2-tools" ;;
-    zypper*) add="zypper -qn install --allow-unsigned-rpm" build=rpm extra="rpm-build polkit python3 audit tpm2.0-tools sudo-policy-wheel-auth-self" ;;
+    zypper*) add="zypper -qn install --allow-unsigned-rpm" build=rpm extra="rpm-build polkit python3 audit tpm2.0-tools pkexec sudo-policy-wheel-auth-self" ;;
     apt*) apt-get -q update; export DEBIAN_FRONTEND=noninteractive
         add="apt-get install -yq" build=deb extra="dpkg-dev polkitd pkexec python3 tpm2-tools" ;;
 esac
@@ -106,7 +106,7 @@ part() {
         sleep 2
     done
     root 'cat /var/tmp/result; tpm2_getcap properties-variable 2>/dev/null | grep -E "LOCKOUT_COUNTER|MAX_AUTH_FAIL"' || true
-    root 'grep -q "^exit 0$" /var/tmp/result' || { echo "FAILED: $1"; failed=1; root "journalctl -b -u linux-pin-tpmd --no-pager -o cat | tail -15" || true; }
+    root 'grep -q "^exit 0$" /var/tmp/result' || { echo "FAILED: $1"; failed=1; root "journalctl -b --no-pager -o short-monotonic | grep -iE 'pin-tpm|polkit|apparmor|avc' | tail -40; pkexec --version; systemctl cat polkit-agent-helper@.service polkit-agent-helper.socket" || true; }
 }
 failed=0
 part setup

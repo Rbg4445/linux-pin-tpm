@@ -11,7 +11,7 @@ const VERSION: u8 = 3;
 const PIN_FIELD: usize = 1 + 12;
 pub const REQUEST_LEN: usize = 2 + 4 + 2 * PIN_FIELD;
 pub const REPLY_LEN: usize = 2;
-/// Data that follows the messages about passkeys, after its length (u16).
+/// Data that follows some messages, see [`Op::has_data`], after its length (u16).
 pub const MAX_DATA: usize = 1024;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -35,12 +35,20 @@ pub enum Op {
     /// Wrong PINs the user has not heard about, in place of the attempts left.
     /// Each is reported once. Only for the caller.
     WrongPins = 8,
+    /// Keep the data of the request, a login password, for [`Op::Login`]. Root only.
+    StorePassword = 9,
+    /// Check `pin` and reply with what was kept, or nothing. Root only.
+    Login = 10,
+    /// Delete what was kept. Root only.
+    ForgetPassword = 11,
+    /// Report whether something is kept: `Ok` or `NotEnrolled`.
+    PasswordStatus = 12,
 }
 
 impl Op {
     /// Whether data follows the request and the reply.
     pub fn has_data(self) -> bool {
-        matches!(self, Op::PasskeyCreate | Op::PasskeySign)
+        matches!(self, Op::PasskeyCreate | Op::PasskeySign | Op::StorePassword | Op::Login)
     }
 }
 
@@ -109,6 +117,10 @@ impl Request {
             6 => Op::PasskeyCreate,
             7 => Op::PasskeySign,
             8 => Op::WrongPins,
+            9 => Op::StorePassword,
+            10 => Op::Login,
+            11 => Op::ForgetPassword,
+            12 => Op::PasswordStatus,
             _ => return None,
         };
         let mut pins = data[6..].chunks_exact(PIN_FIELD).map(decode_pin);
@@ -232,7 +244,7 @@ mod tests {
         let good = encoded(Request { op: Op::Verify, uid: 1, pin: pin("123456"), new_pin: None });
         assert!(Request::decode(&good).is_some());
         for (index, value) in
-            [(0, 1), (1, 0), (1, 9), (6, 5), (6, 13), (6, 255), (7, b'x'), (7, 0xff), (19, 1)]
+            [(0, 1), (1, 0), (1, 13), (6, 5), (6, 13), (6, 255), (7, b'x'), (7, 0xff), (19, 1)]
         {
             let mut bad = good;
             bad[index] = value;

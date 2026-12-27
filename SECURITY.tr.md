@@ -53,6 +53,14 @@
   yolla taklit edilebilir. Bunu istemiyorsanız PIN'i yalnızca
   birinde kullanın: `./setup.sh disable sudo`. Bunların hepsi yönetici izni
   pencereleri (`admin`) için de geçerlidir.
+- **Giriş ekranında PIN.** `enable gdm` ile bilgisayarı ele geçiren, açılır açılmaz PIN
+  deneyebilir; ilk engele kadar 5 kez. Modülün `login` seçeneğini ağdan ulaşılabilen
+  bir servise eklemeyin.
+- **Saklanan giriş şifresi.** `enable keyring` ile TPM şifrenizi saklar ve PIN karşılığında
+  verir. Servisten onu yalnızca `root` isteyebilir, ama bilgisayarı alıp aşağıda anlatıldığı
+  gibi PIN'i bulan biri şifrenizi, anahtarlığı ve cüzdanı da alır. Şifre TPM'den şifreli
+  çıkar, yani dinlemek yetmez; ama giriş sırasında işlemci ile TPM arasından geçeni
+  değiştiren biri onu açık olarak alabilir.
 - **Bilgisayara girildiyse şifre değiştirmek yetmez.** PIN geçerli kalır. Her hesap
   için `sudo linux-pin-tpm remove --uid NUMARA` da çalıştırın; passkey'leri ve SSH
   anahtarlarını da sitelerden ve sunuculardan kaldırın. En önemlisi budur: `root` olup

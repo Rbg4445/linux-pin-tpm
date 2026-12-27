@@ -1,6 +1,6 @@
-//! Per-user files: `<uid>.pinkey`, `<uid>.fails` and `<uid>.wrong`.
+//! Per-user files: `<uid>.pinkey`, `<uid>.fails`, `<uid>.wrong` and `<uid>.password`.
 
-use crate::{Error, KeyBlob, Result, notice::WrongPins, pinlock::Record};
+use crate::{Error, KeyBlob, Result, SealedSecret, notice::WrongPins, pinlock::Record};
 use std::{
     fs::{self, DirBuilder, File, OpenOptions},
     io::{self, Write},
@@ -44,6 +44,21 @@ impl Store {
 
     pub fn set_key(&self, uid: u32, key: &KeyBlob) -> Result<()> {
         self.write(&format!("{uid}.pinkey"), &key.to_bytes(), true)
+    }
+
+    /// The login password, encrypted by the TPM.
+    pub fn password(&self, uid: u32) -> Result<Option<SealedSecret>> {
+        match self.read(&format!("{uid}.password"))? {
+            Some(data) => Ok(Some(SealedSecret::from_bytes(&data)?)),
+            None => Ok(None),
+        }
+    }
+
+    pub fn set_password(&self, uid: u32, password: Option<&SealedSecret>) -> Result<()> {
+        match password {
+            Some(password) => self.write(&format!("{uid}.password"), &password.to_bytes(), true),
+            None => self.delete(&format!("{uid}.password")),
+        }
     }
 
     /// An unreadable record is an error, never a clean one.
@@ -93,6 +108,7 @@ impl Store {
     /// Forgets the user. The key goes first: without it the rest is harmless.
     pub fn remove(&self, uid: u32) -> Result<()> {
         self.delete(&format!("{uid}.pinkey"))?;
+        self.delete(&format!("{uid}.password"))?;
         File::open(&self.dir)?.sync_all()?;
         self.delete(&format!("{uid}.wrong"))?;
         self.delete(&format!("{uid}.fails"))

@@ -83,6 +83,21 @@ first sudo
 setup disable sudo
 same Fedora
 
+start "the login screen"
+printf '#%%PAM-1.0\nauth    requisite       pam_nologin.so\nauth\trequired\tpam_succeed_if.so user != root quiet_success\n@include common-auth\nauth    optional        pam_gnome_keyring.so\n@include common-account\nsession optional        pam_gnome_keyring.so auto_start\n@include common-password\n' >$PAM/gdm-password
+cp -a $PAM /run/before
+setup enable gdm || fail "enable: $(cat /run/out)"
+grep -A1 'pam_succeed_if' $PAM/gdm-password | grep -q '^# linux-pin-tpm' || fail "the PIN skips the checks before it"
+grep -q "^-auth sufficient $MODULE login$" $PAM/gdm-password || fail "not told that this is a login"
+! grep -q 'pam_succeed_if' /run/out || fail "says that the PIN skips what comes before it: $(cat /run/out)"
+refuses enable keyring # for whom?
+# As "enable keyring" leaves it.
+sed -i "s/^-auth sufficient $MODULE login$/&\n# linux-pin-tpm: the next line opens KWallet at login; setup.sh removes both\n-auth optional pam_kwallet5.so/" $PAM/gdm-password
+setup disable keyring || fail "disable keyring: $(cat /run/out)"
+! grep -q kwallet $PAM/gdm-password || fail "KWallet is still there"
+setup disable gdm || fail "disable: $(cat /run/out)"
+same "the login screen"
+
 start "files to keep away from"
 echo 'auth include system-auth' >/run/real
 ln -s /run/real $PAM/sudo

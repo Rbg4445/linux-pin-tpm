@@ -18,9 +18,9 @@ pub mod settings;
 mod store;
 mod turns;
 
-pub use blob::{KeyBlob, Passkey};
+pub use blob::{KeyBlob, Passkey, SealedSecret};
 pub use engine::{Engine, LockoutStatus, TpmSource};
-pub use linux_pin_tpm_proto::{Op, Pin, Reply, Request, Status, client, turkish};
+pub use linux_pin_tpm_proto::{Op, Pin, Reply, Request, Status, client, shadow, turkish};
 pub use service::{MAX_FAILURES, Service};
 
 use std::fmt;

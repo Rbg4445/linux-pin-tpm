@@ -5,6 +5,7 @@ use crate::{
 
 const MAGIC: &[u8; 4] = b"LPT3";
 const PASSKEY_MAGIC: &[u8; 4] = b"LPK1";
+const SECRET_MAGIC: &[u8; 4] = b"LPS1";
 
 /// The TPM key as stored on disk. The private part is encrypted by the TPM.
 ///
@@ -63,6 +64,24 @@ impl Passkey {
     }
 }
 
+/// A login password. The TPM encrypts it and gives it back only after the PIN.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SealedSecret {
+    pub(crate) public: Vec<u8>,
+    pub(crate) private: Vec<u8>,
+}
+
+impl SealedSecret {
+    pub fn to_bytes(&self) -> Vec<u8> {
+        join(SECRET_MAGIC, &[&self.public, &self.private])
+    }
+
+    pub fn from_bytes(data: &[u8]) -> Result<Self> {
+        let [public, private] = split(SECRET_MAGIC, data)?;
+        Ok(SealedSecret { public, private })
+    }
+}
+
 fn join(magic: &[u8], parts: &[&[u8]]) -> Vec<u8> {
     let mut out = magic.to_vec();
     for part in parts {
@@ -118,5 +137,10 @@ mod tests {
         let mut longer = bytes;
         longer.push(0);
         assert!(KeyBlob::from_bytes(&longer).is_err());
+
+        let secret = SealedSecret { public: vec![1], private: vec![2, 3] };
+        assert_eq!(SealedSecret::from_bytes(&secret.to_bytes()).unwrap(), secret);
+        // One kind of file is never taken for another.
+        assert!(Passkey::from_bytes(&secret.to_bytes()).is_err());
     }
 }

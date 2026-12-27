@@ -5,6 +5,7 @@ pub mod client;
 mod language;
 mod pin;
 mod protocol;
+pub mod shadow;
 
 pub use language::turkish;
 pub use pin::{InvalidPin, Pin};

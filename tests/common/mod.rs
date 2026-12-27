@@ -4,7 +4,8 @@
 use linux_pin_tpm::{Engine, Pin, TpmSource, pinkdf::Params};
 use std::{
     fs,
-    net::TcpListener,
+    io::Write,
+    net::{TcpListener, TcpStream},
     path::PathBuf,
     process::{Child, Command, Stdio},
     sync::atomic::{AtomicU16, Ordering},
@@ -59,9 +60,26 @@ impl Swtpm {
 
     /// Power cut: no orderly TPM shutdown, same persistent state.
     pub fn power_cycle(&mut self) {
-        self.child.kill().unwrap();
-        self.child.wait().unwrap();
+        self.stop();
         self.child = Self::spawn(self.port, &self.dir);
+    }
+
+    /// Without an orderly TPM shutdown. AppArmor may forbid us to kill swtpm, as
+    /// on Ubuntu when the tests run in a confined program; then it is asked to exit.
+    fn stop(&mut self) {
+        if self.child.kill().is_err() {
+            const CMD_SHUTDOWN: u32 = 3;
+            let ctrl = TcpStream::connect(("127.0.0.1", self.port + 1));
+            let _ = ctrl.and_then(|mut c| c.write_all(&CMD_SHUTDOWN.to_be_bytes()));
+        }
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while !matches!(self.child.try_wait(), Ok(Some(_))) {
+            if Instant::now() > deadline {
+                eprintln!("swtpm {} does not stop", self.child.id());
+                return;
+            }
+            sleep(Duration::from_millis(10));
+        }
     }
 
     pub fn engine(&self) -> Engine {
@@ -84,8 +102,7 @@ impl Swtpm {
 
 impl Drop for Swtpm {
     fn drop(&mut self) {
-        let _ = self.child.kill();
-        let _ = self.child.wait();
+        self.stop();
         let _ = fs::remove_dir_all(&self.dir);
     }
 }

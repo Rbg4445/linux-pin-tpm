@@ -1,0 +1,42 @@
+name: virtual machine
+
+on:
+  push:
+    branches: [main, "try/**"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: vm-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  try:
+    name: ${{ matrix.name }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Fedora 45
+            image: https://dl.fedoraproject.org/pub/fedora/linux/releases/45/Cloud/x86_64/images/Fedora-Cloud-Base-Generic-45-1.4.x86_64.qcow2
+            sha256: 50bdc5e70f6a24f540932d15411c1c6ae9fcfa40fb990d876d83c5cc823b2ad0
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: |
+          sudo apt-get -q update
+          sudo apt-get install -yq --no-install-recommends qemu-system-x86 qemu-utils swtpm swtpm-tools cloud-image-utils
+          sudo chmod 666 /dev/kvm
+      - run: |
+          curl -fsSL --retry 3 -o /tmp/image.qcow2 "$IMAGE"
+          echo "$SHA256  /tmp/image.qcow2" | sha256sum -c
+        env:
+          IMAGE: ${{ matrix.image }}
+          SHA256: ${{ matrix.sha256 }}
+      - run: tests/vm.sh /tmp/image.qcow2

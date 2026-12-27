@@ -1,6 +1,6 @@
 # PinGuin
 
-![PinGuin: sign in with a PIN that your TPM chip checks](docs/banner.svg)
+![PinGuin: Sign in to Linux with a PIN that your TPM chip checks](docs/en/hero.svg)
 
 [Türkçe](README.tr.md)
 
@@ -13,14 +13,14 @@ PIN + penguin: sign in with a PIN on Linux, like Windows Hello: the TPM 2.0 chip
 computer checks the PIN, and your password stays as the fallback. The commands and
 files are still called `linux-pin-tpm`, the first name of this project.
 
-![A wrong PIN is refused, the right one unlocks, and the password still works](docs/lock-screen.gif)
+| | |
+|---|---|
+| ![Bound to this chip. The PIN is worthless on any other computer. Copying the disk does not take it along.](docs/en/card-chip.svg) | ![The password stays. Leave the PIN empty, or type the password right there. You never depend on the PIN.](docs/en/card-password.svg) |
+| ![Five tries. Then the PIN is blocked for 5 minutes, longer each time. A restart does not help.](docs/en/card-block.svg) | ![Only for you, only here. No other account can try your PIN, and SSH logins to your computer never ask for it.](docs/en/card-here.svg) |
+| ![Never written down. The PIN is stretched with Argon2id and used only once. No file contains it.](docs/en/card-stored.svg) | ![A switch for each place. Turn it on for the lock screen, sudo, administrator windows or websites, and off again.](docs/en/card-switch.svg) |
+| ![English and Turkish. Windows, messages and setup follow the language of your system.](docs/en/card-language.svg) | ![Open to inspect. Written in Rust. The tests log in for real, against a simulated chip, after every change.](docs/en/card-open.svg) |
 
-| Typing the PIN | Wrong PIN | After 5 wrong PINs |
-|---|---|---|
-| ![Four dots in the box](docs/pin-typing.png) | ![The box says the PIN is wrong](docs/pin-wrong.png) | ![The PIN is blocked, the password is asked for](docs/pin-blocked.png) |
-
-<sub>Plasma's own lock screen in a test setup, with a pretend user
-and a virtual TPM.</sub>
+All 50 pictures: [gallery](docs/gallery.md)
 
 > [!WARNING]
 > **Experimental. Keep your password login.** So far it has run on a real
@@ -32,12 +32,28 @@ and a virtual TPM.</sub>
 > not liable for any damage, such as lost data, being locked out or a break-in, as
 > far as the law allows. See the [license](#license).
 
+![Wanted: other computers. One chip has been tried so far. Yours would be the second.](docs/en/section-join.svg)
+
 **Wanted: people to test it on real hardware and to review the code.** See
 [CONTRIBUTING.md](CONTRIBUTING.md).
 
+## On the lock screen
+
+![Back to work with a few digits. The PIN box sits in Plasma's own lock screen.](docs/en/section-lock.svg)
+
+![The PIN box in Plasma's lock screen](docs/en/lock-screen.webp)
+
+| Typing the PIN | A wrong PIN | Blocked: the password is asked for |
+|---|---|---|
+| ![Typing the PIN](docs/en/lock-typing.webp) | ![A wrong PIN](docs/en/lock-wrong.webp) | ![Blocked: the password is asked for](docs/en/lock-blocked.webp) |
+
+<sub>Plasma's own lock screen drawn in memory with a pretend user.</sub>
+
 ## How it works
 
-![The PIN goes from the PAM module to the daemon and on to the TPM chip; on any problem the password is asked for](docs/how-it-works.svg)
+![The chip decides. A right PIN is a signature from the TPM, not a match with a file.](docs/en/section-how.svg)
+
+![Lock screen, sudo: you type the PIN → PAM module: checks who is asking and from where → PIN daemon: counts the attempts and asks the chip → TPM chip: signs only with the right PIN](docs/en/how-it-works.svg)
 
 - The PIN is never written to disk, and the TPM never gets it as typed: Argon2id
   stretches it first. With the right PIN the TPM signs random data, and the
@@ -58,9 +74,17 @@ and a virtual TPM.</sub>
 - Clients give up after 5 seconds without an answer. A daemon that hangs stops
   itself, and systemd starts it again.
 
-![The first block lasts 5 minutes; each further one twice as long, up to 24 hours](docs/block-times.svg)
+![A wrong PIN: It is counted before the chip is even asked.; One minute later: No right PIN since? A message appears on your desktop.; Five in a row: The PIN is blocked everywhere at once: screen, sudo, sites.; Meanwhile: Your password works, as it always does.](docs/en/wrong-pin.svg)
+
+![How long does a block last? Each one lasts twice as long as the one before, up to 24 hours. The right PIN starts over.](docs/en/block-times.svg)
+
+![The last attempts are never used. The chip counts wrong PINs for disk encryption too. Example: a chip that allows 32.](docs/en/attempts-kept.svg)
 
 ## Installation
+
+![One command to install, one to remove. Your password works before, during and after.](docs/en/section-install.svg)
+
+![KDE lock screen: on / unchanged; sudo: if you turn it on / unchanged; Administrator windows: if you turn it on / unchanged; Passkeys, SSH, Git: if you turn it on / on; Your password: keeps working / keeps working](docs/en/install-modes.svg)
 
 You need a TPM 2.0, Rust 1.85 and, on Arch or CachyOS, `tpm2-tss`. Download the
 repository, then run in it:
@@ -76,9 +100,30 @@ With Qt 6 and its development files, `install` ends with a short guide that asks
 your first PIN. "PinGuin" in the application menu changes it later, and has a
 switch for each place that asks for the PIN. Without them the terminal asks.
 
-| After installing | Later |
+| The guide after installing | A switch for each place where the PIN works |
 |---|---|
-| ![The guide explains what the PIN does](docs/guide.png) | ![The settings have a switch for each place where the PIN works](docs/pin-settings.png) |
+| ![The guide after installing](docs/en/window-guide.webp) | ![A switch for each place where the PIN works](docs/en/window-settings.webp) |
+
+<details>
+<summary><b>More windows: first PIN, mistakes, dark desktop</b></summary>
+
+| Choosing the first PIN | The guide for websites only |
+|---|---|
+| ![Choosing the first PIN](docs/en/window-first.webp) | ![The guide for websites only](docs/en/window-sites.webp) |
+
+| Changing the PIN: the current one was wrong | A PIN that is too easy is refused |
+|---|---|
+| ![Changing the PIN: the current one was wrong](docs/en/window-wrong.webp) | ![A PIN that is too easy is refused](docs/en/window-weak.webp) |
+
+| The PIN is blocked for now | What to do about a forgotten PIN |
+|---|---|
+| ![The PIN is blocked for now](docs/en/window-blocked.webp) | ![What to do about a forgotten PIN](docs/en/window-forgot.webp) |
+
+| Settings on a dark desktop | The guide on a dark desktop |
+|---|---|
+| ![Settings on a dark desktop](docs/en/dark-settings.webp) | ![The guide on a dark desktop](docs/en/dark-guide.webp) |
+
+</details>
 
 Run `install` again to update. The PIN box appears after you next log in. The
 login screen, SSH and `system-auth` are left alone, and the password keeps
@@ -111,6 +156,8 @@ has an older Plasma. GNOME's lock screen is not supported; `sudo` is.
 
 ## Trying it without a TPM
 
+![Tested without touching your system. Every test brings a simulated TPM of its own.](docs/en/section-tests.svg)
+
 Debian: `swtpm tpm2-tools libtss2-dev cargo gcc pkg-config`
 
     cargo test --workspace   # each test starts its own swtpm; do not run as root
@@ -141,7 +188,13 @@ By hand:
   without copying or changing KDE's files; if the box breaks, Plasma's normal
   lock screen stays.
 
-What it protects against and what it does not: [SECURITY.md](SECURITY.md).
+## Security
+
+![What it stops, and what it does not. We would rather tell you than have you find out.](docs/en/section-security.svg)
+
+![Stops: Guessing: blocked after 5 wrong PINs; Reading the PIN from a disk without its computer; Another account trying your PIN; Using your passkeys on another computer. Does not stop: Malware in your own account; A stolen computer whose disk is not encrypted; Whoever is root already; Someone who watches you type](docs/en/protects.svg)
+
+The whole list, with reasons: [SECURITY.md](SECURITY.md).
 
 ## Tried on a real chip
 
@@ -165,23 +218,46 @@ One computer does not show that it works on other chips.
 
 ## Passkeys (first version)
 
+![Websites without passwords. The key lives in the chip, and only your PIN wakes it.](docs/en/section-passkeys.svg)
+
 `./setup.sh enable passkey` shows browsers a security key that lives in the TPM.
 A window asks for your PIN, and the TPM itself refuses to sign without it. This
 also needs a C++ compiler and Qt 6. It was tried with Chromium and Firefox
 on a demo site in the virtual test setup, and a passkey was created on
 webauthn.io with a real chip.
 
-![Creating a passkey and signing in with it in Chromium](docs/passkey.gif)
+![Website: asks for a passkey → Browser: sees an ordinary security key → PIN window: shows the website's name, asks for the PIN → TPM chip: signs only with the right PIN](docs/en/passkey-flow.svg)
 
-The recording shows an earlier design of the window. Today it looks like this:
+| Creating a passkey | Signing in |
+|---|---|
+| ![Creating a passkey](docs/en/passkey-create.webp) | ![Signing in](docs/en/passkey-sign-in.webp) |
 
-| Creating a passkey | Wrong PIN | Several accounts |
-|---|---|---|
-| ![The window asks for the PIN](docs/passkey-create.png) | ![The window counts the attempts left](docs/passkey-wrong.png) | ![A list of two passkeys](docs/passkey-choose.png) |
+<details>
+<summary><b>More: wrong PIN, several accounts, dark desktop</b></summary>
 
-![The website asks the browser, the PIN window asks you, and the TPM chip signs only with the right PIN](docs/passkey-flow.svg)
+| The passkey is saved | A wrong PIN, and the attempts left |
+|---|---|
+| ![The passkey is saved](docs/en/passkey-saved.webp) | ![A wrong PIN, and the attempts left](docs/en/passkey-wrong.webp) |
+
+| Several accounts | A passkey of an earlier PIN |
+|---|---|
+| ![Several accounts](docs/en/passkey-choose.webp) | ![A passkey of an earlier PIN](docs/en/passkey-stale.webp) |
+
+| Signing in on a dark desktop | SSH on a dark desktop |
+|---|---|
+| ![Signing in on a dark desktop](docs/en/dark-passkey.webp) | ![SSH on a dark desktop](docs/en/dark-ssh.webp) |
+
+</details>
 
 ### SSH and Git
+
+![The same key for servers and commits. OpenSSH and Git use it like a hardware security key.](docs/en/section-ssh.svg)
+
+![ssh, git commit -S: wants a signature → OpenSSH: finds the key as ecdsa-sk → PIN window: opens for every login and every signature → TPM chip: signs only with the right PIN](docs/en/ssh-flow.svg)
+
+| Creating an SSH key | Allowing a login or a signature |
+|---|---|
+| ![Creating an SSH key](docs/en/ssh-create.webp) | ![Allowing a login or a signature](docs/en/ssh-use.webp) |
 
 The same security key works with OpenSSH, which knows such keys as `ecdsa-sk`. Each
 login, and each signature, asks for the PIN in the window:
@@ -208,6 +284,8 @@ a second way into every server. This needs a desktop session, because of the win
 - Websites see a security key, not a built-in one. Some may not accept it.
 
 ## In numbers
+
+![The project in numbers. Counted anew every day, by a program.](docs/en/section-numbers.svg)
 
 ![Number of tests, lines of code and commits, with charts per day and per language](https://raw.githubusercontent.com/Rbg4445/linux-pin-tpm/stats/en.svg)
 

@@ -1,6 +1,6 @@
 # PinGuin
 
-![PinGuin: TPM çipinin doğruladığı PIN ile giriş](docs/baslik.svg)
+![PinGuin: Linux'a, TPM çipinin denetlediği bir PIN ile giriş yap](docs/tr/hero.svg)
 
 [English](README.md)
 
@@ -13,14 +13,14 @@ PIN + penguen. Linux'ta Windows Hello gibi PIN ile giriş: PIN'i bilgisayarında
 doğrular, şifren yedekte kalır. Komutların ve dosyaların adı, projenin ilk adı olan
 `linux-pin-tpm` olarak kaldı.
 
-![Yanlış PIN reddedilir, doğrusu ekranı açar, şifre çalışmaya devam eder](docs/lock-screen.gif)
+| | |
+|---|---|
+| ![Bu çipe bağlı. PIN başka bilgisayarda hiçbir işe yaramaz. Diski kopyalayan onu da almış olmaz.](docs/tr/card-chip.svg) | ![Şifre yerinde kalır. PIN'i boş geç veya şifreni doğrudan oraya yaz. PIN'e mahkûm değilsin.](docs/tr/card-password.svg) |
+| ![Beş deneme. Sonra PIN 5 dakika engellenir, her seferinde daha uzun. Yeniden başlatmak kaldırmaz.](docs/tr/card-block.svg) | ![Yalnızca sana, yalnızca burada. PIN'ini başka hesap deneyemez. Bilgisayarına SSH ile girişte PIN hiç sorulmaz.](docs/tr/card-here.svg) |
+| ![Hiçbir yere yazılmaz. PIN Argon2id ile güçlendirilir, yalnızca bir kez kullanılır. Hiçbir dosyada bulunmaz.](docs/tr/card-stored.svg) | ![Her yer için bir düğme. Kilit ekranı, sudo, yönetici pencereleri ve siteler için ayrı ayrı aç, istersen kapat.](docs/tr/card-switch.svg) |
+| ![Türkçe ve İngilizce. Pencereler, mesajlar ve kurulum sisteminin diline göre değişir.](docs/tr/card-language.svg) | ![İncelemeye açık. Rust ile yazıldı. Testler her değişiklikten sonra sanal bir çiple gerçekten giriş yapar.](docs/tr/card-open.svg) |
 
-| PIN yazılırken | Yanlış PIN | 5 yanlıştan sonra |
-|---|---|---|
-| ![Kutuda dört nokta](docs/pin-yaziliyor.png) | ![PIN yanlış uyarısı](docs/pin-yanlis.png) | ![PIN engellendi, şifre isteniyor](docs/pin-engelli.png) |
-
-<sub>Plasma'nın kendi kilit ekranı, deneme ortamında sahte bir kullanıcı
-ve sanal TPM ile. Hareketli görüntülerdeki yazılar İngilizce.</sub>
+50 görselin hepsi: [galeri](docs/galeri.md)
 
 > [!WARNING]
 > **Deneysel bir projedir. Şifreyle girişi kapatmayın.** Gerçek TPM çipinde
@@ -33,9 +33,23 @@ ve sanal TPM ile. Hareketli görüntülerdeki yazılar İngilizce.</sub>
 > yasaların izin verdiği ölçüde, geliştiriciler sorumlu değildir. Ayrıntı:
 > [lisans](#lisans).
 
+## Kilit ekranında
+
+![Birkaç rakamla işine dön. PIN kutusu, Plasma'nın kendi kilit ekranının içindedir.](docs/tr/section-lock.svg)
+
+![Plasma'nın kilit ekranındaki PIN kutusu](docs/tr/lock-screen.webp)
+
+| PIN yazılırken | Yanlış PIN | Engellendi, şifre isteniyor |
+|---|---|---|
+| ![PIN yazılırken](docs/tr/lock-typing.webp) | ![Yanlış PIN](docs/tr/lock-wrong.webp) | ![Engellendi, şifre isteniyor](docs/tr/lock-blocked.webp) |
+
+<sub>Plasma'nın kendi kilit ekranı, sahte bir kullanıcıyla bellekte çizilmiştir.</sub>
+
 ## Nasıl çalışır?
 
-![PIN, PAM modülünden servise, oradan TPM çipine gider; her sorunda şifre sorulur](docs/nasil-calisir.svg)
+![Kararı çip verir. Doğru PIN, bir dosyayla eşleşme değil, TPM'in attığı imzadır.](docs/tr/section-how.svg)
+
+![Kilit ekranı, sudo: PIN'i yazarsın → PAM modülü: kimin, nereden sorduğuna bakar → PIN servisi: denemeleri sayar ve çipe sorar → TPM çipi: yalnızca doğru PIN ile imzalar](docs/tr/how-it-works.svg)
 
 - PIN diske yazılmaz ve TPM'e olduğu gibi gitmez, önce Argon2id ile
   güçlendirilir. Doğru PIN ile TPM rastgele bir veriyi imzalar, servis
@@ -54,9 +68,17 @@ ve sanal TPM ile. Hareketli görüntülerdeki yazılar İngilizce.</sub>
 - İstemci 5 saniyede yanıt alamazsa vazgeçer. Takılan servis kendini kapatır,
   systemd yeniden başlatır.
 
-![İlk engel 5 dakika sürer; her yenisi iki kat uzar, en çok 24 saat](docs/engel-sureleri.svg)
+![Yanlış bir PIN: Daha çipe sorulmadan sayılır.; Bir dakika sonra: Doğrusu girilmediyse masaüstünde bildirim çıkar.; Art arda beş yanlış: PIN her yerde birden engellenir: ekran, sudo, site.; Bu sırada: Şifren her zamanki gibi çalışır.](docs/tr/wrong-pin.svg)
+
+![Engel ne kadar sürer? Her engel öncekinin iki katı sürer, en çok 24 saat. Doğru PIN girilince baştan başlar.](docs/tr/block-times.svg)
+
+![Son haklar hiç kullanılmaz. Çip, disk şifrelemesinin yanlış PIN'lerini de sayar. Örnek: 32 hak veren bir çip.](docs/tr/attempts-kept.svg)
 
 ## Kurulum
+
+![Tek komutla kurulur, tek komutla kalkar. Şifren önce de, kurulurken de, sonra da çalışır.](docs/tr/section-install.svg)
+
+![KDE kilit ekranı: açık / değişmez; sudo: istersen açarsın / değişmez; Yönetici izni pencereleri: istersen açarsın / değişmez; Passkey, SSH, Git: istersen açarsın / açık; Şifren: çalışmaya devam eder / çalışmaya devam eder](docs/tr/install-modes.svg)
 
 Gerekenler: TPM 2.0, Rust 1.85, Arch/CachyOS'ta `tpm2-tss`. Depoyu indirip içinde:
 
@@ -72,9 +94,30 @@ rehberle biter. PIN'i sonradan değiştirmek, kilit ekranı, `sudo` ve diğerler
 düğmeyle açıp kapatmak için uygulama menüsünde "PinGuin" var. Qt yoksa PIN'i
 terminal sorar.
 
-| Kurulumdan sonra | Daha sonra |
+| Kurulumdan sonraki rehber | PIN'in geçerli olduğu her yer için bir düğme |
 |---|---|
-| ![Rehber PIN'in ne işe yaradığını anlatır](docs/rehber.png) | ![Ayarlarda PIN'in geçerli olduğu her yer için bir düğme var](docs/pin-ayarlari.png) |
+| ![Kurulumdan sonraki rehber](docs/tr/window-guide.webp) | ![PIN'in geçerli olduğu her yer için bir düğme](docs/tr/window-settings.webp) |
+
+<details>
+<summary><b>Diğer pencereler: ilk PIN, hatalar, koyu tema</b></summary>
+
+| İlk PIN'i belirleme | Yalnızca siteler için rehber |
+|---|---|
+| ![İlk PIN'i belirleme](docs/tr/window-first.webp) | ![Yalnızca siteler için rehber](docs/tr/window-sites.webp) |
+
+| PIN değiştirirken şu anki PIN yanlış girildi | Kolay tahmin edilen PIN kabul edilmez |
+|---|---|
+| ![PIN değiştirirken şu anki PIN yanlış girildi](docs/tr/window-wrong.webp) | ![Kolay tahmin edilen PIN kabul edilmez](docs/tr/window-weak.webp) |
+
+| PIN şimdilik engelli | PIN unutulduğunda ne yapılacağı |
+|---|---|
+| ![PIN şimdilik engelli](docs/tr/window-blocked.webp) | ![PIN unutulduğunda ne yapılacağı](docs/tr/window-forgot.webp) |
+
+| Koyu temada ayarlar | Koyu temada rehber |
+|---|---|
+| ![Koyu temada ayarlar](docs/tr/dark-settings.webp) | ![Koyu temada rehber](docs/tr/dark-guide.webp) |
+
+</details>
 
 Güncellemek için `install`'ı yeniden çalıştırın. PIN kutusu bir sonraki oturum
 açışta görünür. Açılış ekranına, SSH'a ve `system-auth`'a dokunmaz; şifre her
@@ -108,6 +151,8 @@ daha eski. GNOME'un kilit ekranı desteklenmiyor, `sudo` destekleniyor.
 
 ## Deneme
 
+![Sistemine dokunmadan denenir. Her test kendi sanal TPM'ini getirir.](docs/tr/section-tests.svg)
+
 Debian: `swtpm tpm2-tools libtss2-dev cargo gcc pkg-config`
 
     cargo test --workspace   # her test kendi swtpm'ini açar; root ile çalıştırmayın
@@ -132,7 +177,13 @@ Gerçek TPM için servis `/dev/tpmrm0` aygıtını kullanır.
 `dist/linux-pin-tpmd.service` kısıtlı bir systemd birimidir; programları
 `/usr/local/bin` altında bekler.
 
-Güvenlik varsayımları ve korunmayan durumlar: [SECURITY.tr.md](SECURITY.tr.md).
+## Güvenlik
+
+![Neyi durdurur, neyi durdurmaz. Kendin fark etmeden önce biz söyleyelim.](docs/tr/section-security.svg)
+
+![Durdurur: Tahmin etmeyi: 5 yanlış PIN'de engeller; Bilgisayarı olmadan diskten PIN okumayı; Başka bir hesabın PIN'ini denemesini; Passkey'lerini başka bilgisayarda kullanmayı. Durdurmaz: Kendi hesabına bulaşan zararlı programı; Diski şifresiz bir bilgisayarın çalınmasını; Zaten root olmuş birini; PIN'i yazarken seni izleyeni](docs/tr/protects.svg)
+
+Gerekçeleriyle bütün liste: [SECURITY.tr.md](SECURITY.tr.md).
 
 ## Bilinen sınırlar
 
@@ -168,11 +219,15 @@ Tek bir bilgisayar, başka çiplerde de çalışacağını göstermez.
 
 ## Katkı
 
+![Başka bilgisayarlar aranıyor. Şimdiye kadar tek çipte denendi. İkincisi seninki olabilir.](docs/tr/section-join.svg)
+
 En çok başka TPM çiplerinde deneyecek ve kodu inceleyecek kişilere ihtiyaç var:
 [CONTRIBUTING.md](CONTRIBUTING.md) (İngilizce). Kod ve belgeler Claude (yapay zekâ)
 yardımıyla yazıldı; bağımsız bir uzman henüz incelemedi.
 
 ## Passkey (ilk sürüm)
+
+![Şifresiz siteler. Anahtar çipin içinde durur, onu yalnızca PIN'in uyandırır.](docs/tr/section-passkeys.svg)
 
 `./setup.sh enable passkey`, tarayıcılara TPM'in içinde duran bir güvenlik anahtarı
 gösterir. Bir pencere PIN'ini sorar; PIN olmadan TPM'in kendisi imza atmaz. Ayrıca
@@ -180,17 +235,38 @@ C++ derleyicisi ve Qt 6 gerekir. Chromium ve Firefox'la aynı sanal
 ortamda, bir deneme sitesinde denendi; gerçek çipte webauthn.io'da passkey
 oluşturuldu.
 
-![Chromium'da passkey oluşturma ve onunla giriş](docs/passkey.gif)
+![Site: passkey ister → Tarayıcı: sıradan bir güvenlik anahtarı görür → PIN penceresi: sitenin adını gösterir, PIN'i sorar → TPM çipi: yalnızca doğru PIN ile imzalar](docs/tr/passkey-flow.svg)
 
-Kayıt, pencerenin eski tasarımını gösterir. Bugünkü hâli:
+| Passkey oluşturma | Giriş yapma |
+|---|---|
+| ![Passkey oluşturma](docs/tr/passkey-create.webp) | ![Giriş yapma](docs/tr/passkey-sign-in.webp) |
 
-| Passkey oluştururken | Yanlış PIN | Birden çok hesap |
-|---|---|---|
-| ![Pencere PIN'i sorar](docs/passkey-create.png) | ![Pencere kalan hakkı gösterir](docs/passkey-wrong.png) | ![İki passkey'lik liste](docs/passkey-choose.png) |
+<details>
+<summary><b>Devamı: yanlış PIN, birden çok hesap, koyu tema</b></summary>
 
-![Site tarayıcıdan ister, PIN penceresi size sorar, TPM çipi yalnızca doğru PIN ile imzalar](docs/passkey-yolu.svg)
+| Passkey kaydedildi | Yanlış PIN ve kalan deneme hakkı |
+|---|---|
+| ![Passkey kaydedildi](docs/tr/passkey-saved.webp) | ![Yanlış PIN ve kalan deneme hakkı](docs/tr/passkey-wrong.webp) |
+
+| Birden çok hesap | Eski bir PIN'e ait passkey |
+|---|---|
+| ![Birden çok hesap](docs/tr/passkey-choose.webp) | ![Eski bir PIN'e ait passkey](docs/tr/passkey-stale.webp) |
+
+| Koyu temada giriş | Koyu temada SSH |
+|---|---|
+| ![Koyu temada giriş](docs/tr/dark-passkey.webp) | ![Koyu temada SSH](docs/tr/dark-ssh.webp) |
+
+</details>
 
 ### SSH ve Git
+
+![Sunucular ve commit'ler için aynı anahtar. OpenSSH ve Git, onu donanım anahtarı gibi kullanır.](docs/tr/section-ssh.svg)
+
+![ssh, git commit -S: imza ister → OpenSSH: anahtarı ecdsa-sk olarak bulur → PIN penceresi: her girişte ve her imzada açılır → TPM çipi: yalnızca doğru PIN ile imzalar](docs/tr/ssh-flow.svg)
+
+| SSH anahtarı oluşturma | Girişe veya imzaya izin verme |
+|---|---|
+| ![SSH anahtarı oluşturma](docs/tr/ssh-create.webp) | ![Girişe veya imzaya izin verme](docs/tr/ssh-use.webp) |
 
 Aynı güvenlik anahtarı OpenSSH ile de çalışır; orada bu anahtarların adı `ecdsa-sk`.
 Her girişte ve her imzada pencere PIN sorar:
@@ -218,6 +294,8 @@ sunucuya ikinci bir giriş yolu da bırakın. Pencere için masaüstü oturumu g
   Bazıları kabul etmeyebilir.
 
 ## Sayılarla
+
+![Sayılarla proje. Bir program her gün yeniden sayar.](docs/tr/section-numbers.svg)
 
 ![Test, kod satırı ve commit sayısı; günlere ve dillere göre grafikler](https://raw.githubusercontent.com/Rbg4445/linux-pin-tpm/stats/tr.svg)
 

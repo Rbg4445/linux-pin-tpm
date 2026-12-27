@@ -1,0 +1,200 @@
+//! `linux-pin-tpm settings`: the window that shows the state of the PIN and
+//! changes it; as `welcome`, a guide to the first PIN. The window is a program of its own, spoken to in lines of text.
+
+use crate::{Op, Pin, Reply, Request, Status, client};
+use std::{
+    fs,
+    io::{self, BufRead, BufReader, Write},
+    os::{fd::OwnedFd, unix::net::UnixStream},
+    path::Path,
+    process::{Command, Stdio},
+    time::Duration,
+};
+use zeroize::Zeroizing;
+
+enum Wish {
+    Change(Pin, Pin),
+    First(Pin),
+}
+
+pub struct Settings<'a> {
+    /// This program.
+    pub own: &'a Path,
+    /// The one that shows the window.
+    pub window: &'a Path,
+    pub socket: &'a Path,
+    pub uid: u32,
+    /// Explain everything first.
+    pub guide: bool,
+}
+
+impl Settings<'_> {
+    /// Runs until the window is closed.
+    pub fn run(&self) -> io::Result<()> {
+        // Sockets, not pipes: other programs of the user could open the window's
+        // pipes through /proc before it has protected itself.
+        let (mut input, stdin) = UnixStream::pair()?;
+        let (output, stdout) = UnixStream::pair()?;
+        let mut child = Command::new(self.window)
+            .arg("--settings")
+            .stdin(OwnedFd::from(stdin))
+            .stdout(OwnedFd::from(stdout))
+            .spawn()?;
+        let mut output = BufReader::with_capacity(64, output);
+        input.write_all(self.state().as_bytes())?;
+        loop {
+            // Large enough from the start: growing would leave a copy of the PIN.
+            let mut line = Zeroizing::new(String::with_capacity(64));
+            if !output.read_line(&mut line).is_ok_and(|n| n > 0) {
+                break;
+            }
+            let Some(wish) = parse(&line) else {
+                break;
+            };
+            let (result, left) = self.fulfil(wish);
+            let answer = format!("{{\"result\":\"{result}\",\"left\":{left}}}\n");
+            if input.write_all((self.state() + &answer).as_bytes()).is_err() {
+                break;
+            }
+        }
+        drop(input);
+        child.wait().map(|_| ())
+    }
+}
+
+fn parse(line: &str) -> Option<Wish> {
+    let mut words = line.trim_end().split(' ');
+    let kind = words.next()?;
+    let mut pin = || Pin::new(words.next()?.to_owned()).ok();
+    let wish = match kind {
+        "change" => Wish::Change(pin()?, pin()?),
+        "first" => Wish::First(pin()?),
+        _ => return None,
+    };
+    words.next().is_none().then_some(wish)
+}
+
+impl Settings<'_> {
+    fn ask(&self, op: Op, pin: Option<Pin>, new_pin: Option<Pin>) -> Option<Reply> {
+        let req = Request { op, uid: self.uid, pin, new_pin };
+        // Setting a PIN waits for the disk.
+        let seconds = if op == Op::SetPin { 30 } else { 5 };
+        client::call(self.socket, &req, Duration::from_secs(seconds)).ok()
+    }
+
+    fn fulfil(&self, wish: Wish) -> (&'static str, u8) {
+        match wish {
+            Wish::Change(old, new) => match self.ask(Op::SetPin, Some(old), Some(new)) {
+                Some(reply) => (name(reply.status), reply.attempts_left),
+                None => ("failed", 0),
+            },
+            // Root could also replace a PIN, but that would make the passkeys useless.
+            Wish::First(new) => match self.ask(Op::Status, None, None) {
+                Some(Reply { status: Status::NotEnrolled, .. }) => (self.first(&new), 0),
+                _ => ("failed", 0),
+            },
+        }
+    }
+}
+
+fn name(status: Status) -> &'static str {
+    match status {
+        Status::Ok => "ok",
+        Status::WrongPin => "wrong",
+        Status::WeakPin => "weak",
+        Status::Blocked | Status::TpmLocked => "blocked",
+        Status::WrongTpm => "tpm",
+        _ => "failed",
+    }
+}
+
+impl Settings<'_> {
+    /// The first PIN needs root, and so the password: polkit asks for it.
+    fn first(&self, pin: &Pin) -> &'static str {
+        if pin.is_weak() {
+            return "weak";
+        }
+        let set = || -> io::Result<Option<i32>> {
+            let (mut ours, stdin) = UnixStream::pair()?;
+            let mut child = Command::new("pkexec")
+                .arg(self.own)
+                .args(["set-pin", "--stdin", "--uid", &self.uid.to_string()])
+                .stdin(OwnedFd::from(stdin))
+                .stdout(Stdio::null())
+                .spawn()?;
+            let mut line = Zeroizing::new(Vec::with_capacity(16));
+            line.extend_from_slice(pin.as_bytes());
+            line.push(b'\n');
+            // Fails if it was refused at once; the exit code tells.
+            let _ = ours.write_all(&line);
+            Ok(child.wait()?.code())
+        };
+        match set() {
+            Ok(Some(0)) => "ok",
+            // pkexec's own: not authorized, or the window was closed.
+            Ok(Some(126 | 127)) => "cancelled",
+            _ => "failed",
+        }
+    }
+
+    /// One line of JSON. Only our own words go in, so nothing needs escaping.
+    fn state(&self) -> String {
+        let (uid, guide) = (self.uid, self.guide);
+        let (pin, left) = match self.ask(Op::Status, None, None) {
+            Some(Reply { status: Status::Ok, attempts_left }) => ("set", attempts_left),
+            Some(Reply { status: Status::Blocked, .. }) => ("blocked", 0),
+            Some(Reply { status: Status::NotEnrolled, .. }) => ("none", 0),
+            _ => ("unknown", 0),
+        };
+        let asks = |file: &str| {
+            fs::read_to_string(Path::new("/etc/pam.d").join(file))
+                .is_ok_and(|text| offers_pin(&text))
+        };
+        let uses: Vec<&str> = [
+            ("\"kde\"", asks("kde")),
+            ("\"sudo\"", asks("sudo")),
+            ("\"admin\"", asks("polkit-1")),
+            ("\"passkey\"", Path::new("/run/linux-pin-tpm-uhid/socket").exists()),
+        ]
+        .into_iter()
+        .filter_map(|(name, on)| on.then_some(name))
+        .collect();
+        let uses = uses.join(",");
+        format!(
+            "{{\"state\":{{\"pin\":\"{pin}\",\"left\":{left},\"uid\":{uid},\"uses\":[{uses}],\"guide\":{guide}}}}}\n"
+        )
+    }
+}
+
+fn offers_pin(pam: &str) -> bool {
+    pam.lines().any(|l| !l.trim_start().starts_with('#') && l.contains("pam_linux_pin_tpm.so"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_whole_wishes_are_understood() {
+        assert!(matches!(parse("change 493817 580264\n"), Some(Wish::Change(..))));
+        assert!(matches!(parse("first 493817\n"), Some(Wish::First(_))));
+        for line in [
+            "",
+            "\n",
+            "change 493817\n",
+            "change 493817 580264 1\n",
+            "first\n",
+            "first 12\n",
+            "first 49381x\n",
+            "remove\n",
+        ] {
+            assert!(parse(line).is_none(), "{line:?}");
+        }
+    }
+
+    #[test]
+    fn comments_do_not_offer_a_pin() {
+        assert!(offers_pin("#%PAM-1.0\n-auth sufficient pam_linux_pin_tpm.so\n"));
+        assert!(!offers_pin("# auth sufficient pam_linux_pin_tpm.so\nauth include system-auth\n"));
+    }
+}

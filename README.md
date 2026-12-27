@@ -64,12 +64,20 @@ and a virtual TPM.</sub>
 You need a TPM 2.0, Rust 1.85 and, on Arch or CachyOS, `tpm2-tss`. Download the
 repository, then run in it:
 
-    ./setup.sh install       # builds, installs, asks for a PIN, turns it on for the KDE lock screen
+    ./setup.sh install       # builds, installs, helps you set a PIN, turns it on for the KDE lock screen
     ./setup.sh enable sudo   # for sudo too, if you like
     ./setup.sh enable admin  # and for the desktop's administrator windows (polkit)
     ./setup.sh status
     ./setup.sh report        # what to paste into a bug report
     ./setup.sh uninstall     # undoes everything
+
+With Qt 6 and its development files, `install` ends with a short guide that asks for
+your first PIN. "PIN Settings" in the application menu changes it later. Without
+them the terminal asks.
+
+| After installing | Later |
+|---|---|
+| ![The guide explains what the PIN does](docs/guide.png) | ![The settings show where the PIN works](docs/pin-settings.png) |
 
 Run `install` again to update. The PIN box appears after you next log in. The
 login screen, SSH and `system-auth` are left alone, and the password keeps
@@ -128,7 +136,8 @@ CachyOS, Plasma 6.8.4:
 | The PIN box on the lock screen: wrong PIN, then the right one | ✅ |
 | KDE's administrator window: with the PIN, with the password | ✅ |
 | The PIN after a reboot | ✅ |
-| The block after 5 wrong PINs, the message about wrong PINs, uninstalling | Not yet tried on this chip |
+| The message on the desktop after a wrong PIN | ✅ |
+| The block after 5 wrong PINs, uninstalling, the guide and the settings window | Not yet tried on this chip |
 
 One computer does not show that it works on other chips.
 
@@ -141,6 +150,8 @@ on a demo site in the virtual test setup, and a passkey was created on
 webauthn.io with a real chip.
 
 ![Creating a passkey and signing in with it in Chromium](docs/passkey.gif)
+
+The recording shows an earlier design of the window. Today it looks like this:
 
 | Creating a passkey | Wrong PIN | Several accounts |
 |---|---|---|

@@ -240,7 +240,7 @@ Item {
         Rectangle {
             implicitHeight: Kirigami.Units.gridUnit * 2.5
             color: Qt.alpha(Kirigami.Theme.backgroundColor, 0.85)
-            radius: Kirigami.Units.cornerRadius
+            radius: 5
 
             // Qt hides a centered placeholder while the field has the focus.
             PlasmaComponents3.Label {
@@ -252,7 +252,7 @@ Item {
             }
 
             border.width: pinMode.box.activeFocus ? 2 : 1
-            border.color: pinMode.box.activeFocus ? Kirigami.Theme.highlightColor : Qt.alpha(Kirigami.Theme.textColor, 0.4)
+            border.color: pinMode.box.activeFocus ? "#2f7de0" : Qt.alpha(Kirigami.Theme.textColor, 0.4)
         }
     }
 

@@ -99,7 +99,7 @@ rm $modules/$MODULE
 refuses enable sudo
 [ "$(count sudo)" = 0 ] || fail "enabled without a working module"
 
-for wrong in "" "enable" "enable all" "enable ../../tmp/x" "status sudo" "report x"; do
+for wrong in "" "enable" "enable all" "install all" "install guided x" "uninstall guided" "enable ../../tmp/x" "status sudo" "report x"; do
     # shellcheck disable=SC2086
     refuses $wrong
 done

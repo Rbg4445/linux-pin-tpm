@@ -1,4 +1,4 @@
-use linux_pin_tpm::{Op, Pin, Reply, Request, Status, client};
+use linux_pin_tpm::{Op, Pin, Reply, Request, Status, client, settings::Settings};
 use rustix::process::{DumpableBehavior, set_dumpable_behavior};
 use std::{
     env,
@@ -11,7 +11,7 @@ use std::{
 
 const USAGE: &str = "\
 usage: linux-pin-tpm <set-pin|verify|status|reset|remove> [--uid UID] [--stdin] [--socket PATH]
-       linux-pin-tpm watch
+       linux-pin-tpm welcome | settings | watch
        linux-pin-tpm --version
 
   set-pin  set or change the PIN (the first time, and for others, as root)
@@ -19,6 +19,8 @@ usage: linux-pin-tpm <set-pin|verify|status|reset|remove> [--uid UID] [--stdin] 
   status   show whether a PIN is set and how many attempts are left
   reset    allow attempts again after too many wrong PINs (root)
   remove   delete the PIN (root)
+  welcome  open a window that guides to the first PIN
+  settings open a window to see and change the PIN
   watch    show a message on the desktop after wrong PINs; runs in the background
 
 --uid    act on this account instead of the caller's (root)
@@ -34,6 +36,11 @@ fn main() -> ExitCode {
     if std::env::args().skip(1).eq(["--version"]) {
         println!("{}", env!("CARGO_PKG_VERSION"));
         return ExitCode::SUCCESS;
+    }
+    for (name, guide) in [("settings", false), ("welcome", true)] {
+        if std::env::args().skip(1).eq([name]) {
+            return settings(caller, guide);
+        }
     }
     if std::env::args().skip(1).eq(["watch"]) {
         watch(caller);
@@ -86,6 +93,28 @@ fn run(op: Op, uid: u32, root: bool, stdin: bool, socket: &str) -> Result<Reply,
     let timeout = Duration::from_secs(if op == Op::SetPin { 30 } else { 5 });
     client::call(socket.as_ref(), &req, timeout)
         .map_err(|e| format!("cannot reach the daemon at {socket}: {e}").into())
+}
+
+fn settings(uid: u32, guide: bool) -> ExitCode {
+    let open = || -> Result<(), Box<dyn Error>> {
+        if uid == 0 {
+            return Err("root has no PIN; run this as your normal user".into());
+        }
+        set_dumpable_behavior(DumpableBehavior::NotDumpable)?;
+        let own = env::current_exe()?;
+        let window = own.with_file_name("linux-pin-tpm-dialog");
+        let socket = client::DEFAULT_SOCKET.as_ref();
+        Settings { own: &own, window: &window, socket, uid, guide }
+            .run()
+            .map_err(|e| format!("cannot open {}: {e}", window.display()).into())
+    };
+    match open() {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(e) => {
+            eprintln!("error: {e}");
+            ExitCode::from(3)
+        }
+    }
 }
 
 /// Tells the user about wrong PINs that the right one did not follow.

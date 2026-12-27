@@ -21,6 +21,7 @@ TPM=/dev/tpmrm0
 UHID_UNIT=/etc/systemd/system/linux-pin-tpm-uhid.service
 WATCH_UNIT=/etc/systemd/user/linux-pin-tpm-watch.service
 AGENT_UNIT=/etc/systemd/user/linux-pin-tpm-passkey.service
+SETTINGS=/usr/local/share/applications/linux-pin-tpm-settings.desktop
 MARK='# linux-pin-tpm: the next line offers the PIN; setup.sh removes both'
 # The dash: say nothing if the module is missing.
 LINE="-auth sufficient $MODULE"
@@ -197,7 +198,7 @@ disable_passkey() {
     systemctl --global disable --quiet linux-pin-tpm-passkey || true
     systemctl disable --quiet --now linux-pin-tpm-uhid || true
     if [ $PACKAGED = no ]; then
-        rm -f $UHID_UNIT $AGENT_UNIT $BIN/linux-pin-tpm-uhid $BIN/linux-pin-tpm-passkey $BIN/linux-pin-tpm-dialog
+        rm -f $UHID_UNIT $AGENT_UNIT $BIN/linux-pin-tpm-uhid $BIN/linux-pin-tpm-passkey
         systemctl daemon-reload
     fi
     say "browsers no longer see passkeys from here"
@@ -238,6 +239,11 @@ copy_daemon() {
     put 755 target/release/libpam_linux_pin_tpm.so "$(module_dir)/$MODULE"
     put 644 dist/linux-pin-tpmd.service $UNIT
     put 644 dist/linux-pin-tpm-watch.service $WATCH_UNIT
+    # Not built where Qt's development files are missing.
+    if [ -e target/release/linux-pin-tpm-dialog ]; then
+        put 755 target/release/linux-pin-tpm-dialog $BIN/linux-pin-tpm-dialog
+        put 644 dist/linux-pin-tpm-settings.desktop $SETTINGS
+    fi
 }
 
 do_install() {
@@ -262,6 +268,8 @@ do_install() {
         say "no PIN set, since root has none; run: sudo linux-pin-tpm set-pin --uid UID"
     elif $BIN/linux-pin-tpm status --uid "$uid" >/dev/null 2>&1; then
         say "your PIN is unchanged"
+    elif [ "${1:-}" = guided ]; then
+        say "a window will help you to choose your PIN"
     else
         echo "Choose a PIN of 6 to 12 digits. It works only on this computer."
         $BIN/linux-pin-tpm set-pin --uid "$uid" || die "no PIN set; run this again to continue"
@@ -306,10 +314,11 @@ do_uninstall() {
         rm -f $UNIT $WATCH_UNIT
         systemctl daemon-reload
     fi
-    rm -f "$(module_dir)/$MODULE" $BIN/linux-pin-tpm $BIN/linux-pin-tpmd
+    rm -f "$(module_dir)/$MODULE" $BIN/linux-pin-tpm $BIN/linux-pin-tpmd $BIN/linux-pin-tpm-dialog $SETTINGS
     # Left over if the power failed while installing.
     rm -rf "$(module_dir)"/.linux-pin-tpm.?????? $BIN/.linux-pin-tpm.?????? \
-        /etc/pam.d/.linux-pin-tpm.?????? /etc/systemd/system/.linux-pin-tpm.?????? "$SHELLS"/.linux-pin-tpm.??????
+        /etc/pam.d/.linux-pin-tpm.?????? /etc/systemd/system/.linux-pin-tpm.?????? \
+        "$(dirname $SETTINGS)"/.linux-pin-tpm.?????? "$SHELLS"/.linux-pin-tpm.??????
     say "removed, together with all PINs"
 }
 
@@ -339,7 +348,9 @@ do_report() {
 [ $PACKAGED = yes ] || cd "$(dirname "$(readlink -f "$0")")"
 command=${1:-}
 case $command in
-    install | uninstall | off) [ $# = 1 ] || usage ;;
+    # "guided": the window asks for the first PIN, not the terminal.
+    install) [ $# = 1 ] || [ "$*" = "install guided" ] || usage ;;
+    uninstall | off) [ $# = 1 ] || usage ;;
     enable | disable) [ $# = 2 ] || usage; [ "$2" = passkey ] || pam_file "$2" >/dev/null ;;
     status) [ $# = 1 ] || usage; do_status; exit ;;
     report) [ $# = 1 ] || usage ;;
@@ -348,10 +359,26 @@ esac
 
 if [ "$(id -u)" != 0 ]; then
     # Not as root: building runs code from all dependencies.
-    [ "$PACKAGED $command" != "no install" ] || cargo build --release --locked --workspace
+    if [ "$PACKAGED $command" = "no install" ]; then
+        cargo build --release --locked --workspace
+        if ! passkey/dialog/build.sh target/release/linux-pin-tpm-dialog 2>/dev/null; then
+            rm -f target/release/linux-pin-tpm-dialog
+            say "without the window for PIN settings, which needs Qt 6 and its development files"
+        fi
+    fi
     if [ "$PACKAGED $command ${2:-}" = "no enable passkey" ]; then
         cargo build --release --locked --workspace
         passkey/dialog/build.sh target/release/linux-pin-tpm-dialog
+    fi
+    window=$BIN/linux-pin-tpm-dialog
+    [ $PACKAGED = yes ] || window=target/release/linux-pin-tpm-dialog
+    if [ "$*" = install ] && [ -n "${WAYLAND_DISPLAY:-}${DISPLAY:-}" ] && [ -e "$window" ] &&
+        ! ldd "$window" | grep -q 'not found' && ! $BIN/linux-pin-tpm status >/dev/null 2>&1; then
+        sudo -- "$(readlink -f "$0")" install guided
+        $BIN/linux-pin-tpm welcome || true
+        $BIN/linux-pin-tpm status >/dev/null 2>&1 ||
+            say "no PIN set yet; run linux-pin-tpm welcome, or: sudo linux-pin-tpm set-pin --uid $(id -u)"
+        exit
     fi
     exec sudo -- "$(readlink -f "$0")" "$@"
 fi
@@ -362,7 +389,8 @@ umask 022
 exec 9>/run/linux-pin-tpm-setup.lock
 flock -n 9 || die "setup.sh is already running"
 case $command in
-    install | uninstall | off | report) "do_$command" ;;
+    install) do_install "${2:-}" ;;
+    uninstall | off | report) "do_$command" ;;
     *)
         if [ "$2" = passkey ]; then "${command}_passkey"; else "$command" "$2"; fi
         [ "$command $2" != "enable sudo" ] || ! own_sudo_i || enable sudo-i

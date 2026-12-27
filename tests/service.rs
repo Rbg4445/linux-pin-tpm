@@ -3,7 +3,9 @@
 mod common;
 
 use common::{Swtpm, pin};
-use linux_pin_tpm::{MAX_FAILURES, Op, Request, Service, Status, client, pinkdf::Params};
+use linux_pin_tpm::{
+    MAX_FAILURES, Op, Request, Service, Status, client, pinkdf::Params, settings::Settings,
+};
 use std::{
     fs,
     io::{Read, Write},
@@ -255,6 +257,45 @@ fn passkeys_go_through_the_socket_and_belong_to_one_user() {
     }
     assert_eq!(call(&sign("493817"), &message).0.status, Status::Blocked);
     assert_eq!(daemon.verify(me, "493817").unwrap(), Status::Blocked);
+}
+
+/// With a script in the place of the window.
+#[test]
+fn the_settings_window_changes_the_pin() {
+    let me = my_uid();
+    let (tpm, mut s) = start(32);
+    enroll(&mut s, me, "493817");
+    let daemon = Daemon::start(&tpm);
+    let (window, heard) = (tpm.dir.join("window"), tpm.dir.join("heard"));
+    let script = r#"#!/bin/sh
+exec 3>"$(dirname "$0")/heard"
+read -r line; echo "$1 $line" >&3
+for wish in "change 111222 580264" "change 493817 123456" "first 580264" "change 493817 580264" "nonsense"; do
+    echo "$wish"
+    read -r line && echo "$line" >&3
+    read -r line && echo "$line" >&3
+done
+"#;
+    fs::write(&window, script).unwrap();
+    fs::set_permissions(&window, fs::Permissions::from_mode(0o755)).unwrap();
+    let own = "/nonexistent".as_ref(); // must not be needed: a PIN is set
+    Settings { own, window: &window, socket: &daemon.socket, uid: me, guide: true }.run().unwrap();
+
+    let heard = fs::read_to_string(heard).unwrap();
+    let lines: Vec<_> = heard.lines().collect();
+    assert!(lines[0].starts_with(r#"--settings {"state":{"pin":"set","left":5,"#), "{heard}");
+    assert!(lines[0].ends_with(r#""guide":true}}"#), "{heard}");
+    let results: Vec<_> = lines.iter().filter(|l| l.contains("result")).copied().collect();
+    let expected = [
+        r#"{"result":"wrong","left":4}"#,
+        r#"{"result":"weak","left":4}"#,
+        r#"{"result":"failed","left":0}"#,
+        r#"{"result":"ok","left":5}"#,
+    ];
+    assert_eq!(results, expected);
+    assert!(!heard.contains("580264"), "a PIN came back");
+    assert_eq!(daemon.verify(me, "580264").unwrap(), Status::Ok);
+    assert_eq!(daemon.verify(me, "493817").unwrap(), Status::WrongPin);
 }
 
 struct Daemon {

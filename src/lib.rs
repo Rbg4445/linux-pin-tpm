@@ -14,6 +14,7 @@ mod notice;
 pub mod pinkdf;
 mod pinlock;
 mod service;
+pub mod settings;
 mod store;
 mod turns;
 

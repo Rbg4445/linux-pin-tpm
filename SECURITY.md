@@ -52,7 +52,8 @@ in this repository's Security tab.
   that `linux-pin-tpm-watch` shows.
 - **One PIN for `sudo` and websites.** Such malware can also change how the passkey
   window is started and read the PIN you type for a website. If you use the PIN for
-  `sudo`, it can then become `root`. To avoid that, use the PIN for only one of the
+  `sudo`, it can then become `root`. The window for PIN settings can be imitated in
+  the same way. To avoid that, use the PIN for only one of the
   two: `./setup.sh disable sudo`. All of this is also true for the administrator
   windows (`admin`).
 - **After a break-in, a new password is not enough.** The PIN stays valid. Also run

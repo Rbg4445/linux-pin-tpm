@@ -47,7 +47,8 @@
   gösterdiği yanlış PIN bildirimini de gizleyebilir.
 - **`sudo` ve siteler için tek PIN.** Böyle bir program passkey penceresinin nasıl
   başlatıldığını da değiştirip bir site için yazdığınız PIN'i okuyabilir. PIN'i
-  `sudo`'da da kullanıyorsanız `root` olabilir. Bunu istemiyorsanız PIN'i yalnızca
+  `sudo`'da da kullanıyorsanız `root` olabilir. PIN ayarları penceresi de aynı
+  yolla taklit edilebilir. Bunu istemiyorsanız PIN'i yalnızca
   birinde kullanın: `./setup.sh disable sudo`. Bunların hepsi yönetici izni
   pencereleri (`admin`) için de geçerlidir.
 - **Bilgisayara girildiyse şifre değiştirmek yetmez.** PIN geçerli kalır. Her hesap

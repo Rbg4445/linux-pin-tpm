@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
-// Shows Passkey.qml. Lines from standard input become `bridge.message`, and
-// `bridge.answer` goes to standard output. Knows nothing about their meaning.
+// Shows Passkey.qml, or Settings.qml with --settings. Lines from standard input
+// become `bridge.message`, and `bridge.answer` goes to standard output. Knows
+// nothing about their meaning.
 #include <QFile>
 #include <QGuiApplication>
 #include <QQmlApplicationEngine>
@@ -23,7 +24,8 @@ int main(int argc, char **argv)
     if (prctl(PR_SET_DUMPABLE, 0) != 0)
         return 1;
     QGuiApplication app(argc, argv);
-    app.setDesktopFileName(QStringLiteral("linux-pin-tpm-passkey"));
+    const bool settings = argc == 2 && qstrcmp(argv[1], "--settings") == 0;
+    app.setDesktopFileName(settings ? QStringLiteral("linux-pin-tpm-settings") : QStringLiteral("linux-pin-tpm-passkey"));
 
     Bridge bridge;
     bridge.insert(QStringLiteral("message"), QString());
@@ -40,7 +42,7 @@ int main(int argc, char **argv)
 
     QQmlApplicationEngine engine;
     engine.rootContext()->setContextProperty(QStringLiteral("bridge"), &bridge);
-    engine.load(QUrl(QStringLiteral("qrc:/Passkey.qml")));
+    engine.load(QUrl(settings ? QStringLiteral("qrc:/Settings.qml") : QStringLiteral("qrc:/Passkey.qml")));
     if (engine.rootObjects().isEmpty())
         return 1;
 

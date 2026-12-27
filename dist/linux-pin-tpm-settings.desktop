@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=PIN Settings
+Name[tr]=PIN Ayarları
+Comment=See and change the PIN that the TPM checks
+Comment[tr]=TPM'in denetlediği PIN'i gör ve değiştir
+Exec=linux-pin-tpm settings
+Icon=dialog-password
+Categories=Settings;Security;
+Keywords=PIN;TPM;password;şifre;

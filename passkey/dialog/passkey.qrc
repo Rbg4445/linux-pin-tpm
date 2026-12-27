@@ -1,1 +1,1 @@
-<RCC><qresource><file>Passkey.qml</file></qresource></RCC>
+<RCC><qresource><file>Art.qml</file><file>Backdrop.qml</file><file>Btn.qml</file><file>Label.qml</file><file>Link.qml</file><file>Look.qml</file><file>Passkey.qml</file><file>PinField.qml</file><file>Settings.qml</file></qresource></RCC>

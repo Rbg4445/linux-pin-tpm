@@ -59,12 +59,20 @@ ve sanal TPM ile. Hareketli görüntülerdeki yazılar İngilizce.</sub>
 
 Gerekenler: TPM 2.0, Rust 1.85, Arch/CachyOS'ta `tpm2-tss`. Depoyu indirip içinde:
 
-    ./setup.sh install       # derler, kurar, PIN sorar, KDE kilit ekranında açar
+    ./setup.sh install       # derler, kurar, PIN belirletir, KDE kilit ekranında açar
     ./setup.sh enable sudo   # isterseniz sudo'da da
     ./setup.sh enable admin  # masaüstünün yönetici izni pencerelerinde de (polkit)
     ./setup.sh status
     ./setup.sh report        # hata bildirirken yapıştırılacak bilgiler
     ./setup.sh uninstall     # her şeyi geri alır, PIN'leri siler
+
+Qt 6 ve geliştirme dosyaları varsa kurulum, ilk PIN'inizi belirleten kısa bir
+rehberle biter. Sonradan değiştirmek için uygulama menüsünde "PIN Ayarları" var.
+Yoksa PIN'i terminal sorar.
+
+| Kurulumdan sonra | Daha sonra |
+|---|---|
+| ![Rehber PIN'in ne işe yaradığını anlatır](docs/rehber.png) | ![Ayarlar PIN'in nerelerde geçerli olduğunu gösterir](docs/pin-ayarlari.png) |
 
 Güncellemek için `install`'ı yeniden çalıştırın. PIN kutusu bir sonraki oturum
 açışta görünür. Açılış ekranına, SSH'a ve `system-auth`'a dokunmaz; şifre her
@@ -129,7 +137,8 @@ normal kilit ekranı kalır. Deneme: `kde/test/run.sh`
 | Kilit ekranındaki PIN kutusu: yanlış PIN, ardından doğrusu | ✅ |
 | KDE'nin yönetici izni penceresi: PIN ile, şifreyle | ✅ |
 | Bilgisayar yeniden başladıktan sonra PIN | ✅ |
-| 5 yanlıştan sonraki engel, yanlış PIN bildirimi, kaldırma | Bu çipte henüz denenmedi |
+| Yanlış PIN'den sonra masaüstü bildirimi | ✅ |
+| 5 yanlıştan sonraki engel, kaldırma, rehber ve ayar penceresi | Bu çipte henüz denenmedi |
 
 Tek bir bilgisayar, başka çiplerde de çalışacağını göstermez.
 
@@ -148,6 +157,8 @@ ortamda, bir deneme sitesinde denendi; gerçek çipte webauthn.io'da passkey
 oluşturuldu.
 
 ![Chromium'da passkey oluşturma ve onunla giriş](docs/passkey.gif)
+
+Kayıt, pencerenin eski tasarımını gösterir. Bugünkü hâli:
 
 | Passkey oluştururken | Yanlış PIN | Birden çok hesap |
 |---|---|---|

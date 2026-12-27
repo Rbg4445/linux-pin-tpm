@@ -113,6 +113,16 @@ setup enable sudo || fail "enable: $(cat /run/out)"
 setup disable sudo || fail "disable: $(cat /run/out)"
 same "a comment"
 
+start "GNOME"
+printf '#%%PAM-1.0\nauth requisite pam_nologin.so\nauth required pam_succeed_if.so user != root quiet_success\n@include common-auth\n' >$PAM/gdm-password
+cp $PAM/gdm-password /run/gdm
+setup enable gnome || fail "enable: $(cat /run/out)"
+grep -q pam_succeed_if /run/out && fail "warns of what the module does itself"
+[ "$(grep -vE "linux.pin.tpm" $PAM/gdm-password)" = "$(</run/gdm)" ] || fail "more than our lines changed"
+setup disable gnome || fail "disable: $(cat /run/out)"
+cmp -s $PAM/gdm-password /run/gdm || fail "not as before"
+rm $PAM/gdm-password
+
 start "sudo that wants the password of root"
 mkdir -p /run/fake
 printf 'auth include system-auth\n' >$PAM/sudo

@@ -15,7 +15,7 @@ concurrency:
 
 jobs:
   try:
-    name: ${{ matrix.name }}
+    name: ${{ matrix.name }}${{ matrix.part && format(' with {0}', matrix.part) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     strategy:
@@ -42,6 +42,21 @@ jobs:
             folder: https://download.opensuse.org/distribution/leap/16.0/appliances
             image: Leap-16.0-Minimal-VM.x86_64-Cloud.qcow2
             sums: Leap-16.0-Minimal-VM.x86_64-Cloud.qcow2.sha256
+          - name: Fedora 45
+            folder: https://dl.fedoraproject.org/pub/fedora/linux/releases/45/Cloud/x86_64/images
+            image: Fedora-Cloud-Base-Generic-45-1.4.x86_64.qcow2
+            sums: Fedora-Cloud-45-1.4-x86_64-CHECKSUM
+            part: gnome
+          - name: Ubuntu 26.04
+            folder: https://cloud-images.ubuntu.com/releases/26.04/release
+            image: ubuntu-26.04-server-cloudimg-amd64.img
+            sums: SHA256SUMS
+            part: gnome
+          - name: Debian 13
+            folder: https://cloud.debian.org/images/cloud/trixie/latest
+            image: debian-13-generic-amd64.qcow2
+            sums: SHA512SUMS
+            part: gnome
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -59,6 +74,13 @@ jobs:
           FOLDER: ${{ matrix.folder }}
           IMAGE: ${{ matrix.image }}
           SUMS: ${{ matrix.sums }}
-      - run: tests/vm.sh "/tmp/$IMAGE"
+      - run: tests/vm.sh "/tmp/$IMAGE" ${{ matrix.part }}
         env:
+          SHOTS: /tmp/shots
           IMAGE: ${{ matrix.image }}
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always() && matrix.part
+        with:
+          name: ${{ matrix.name }}
+          path: /tmp/shots
+          if-no-files-found: ignore

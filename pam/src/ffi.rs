@@ -26,6 +26,7 @@ unsafe extern "C" {
     fn pam_get_user(h: *mut PamHandle, user: *mut *const c_char, prompt: *const c_char) -> c_int;
     fn pam_get_item(h: *const PamHandle, item: c_int, out: *mut *const c_void) -> c_int;
     fn pam_set_item(h: *mut PamHandle, item: c_int, value: *const c_void) -> c_int;
+    fn pam_getenv(h: *mut PamHandle, name: *const c_char) -> *const c_char;
     fn pam_get_data(h: *const PamHandle, name: *const c_char, out: *mut *const c_void) -> c_int;
     fn pam_set_data(
         h: *mut PamHandle,
@@ -78,6 +79,12 @@ impl Pam {
         let mut value = null();
         let ok = unsafe { pam_get_item(self.0, item, &mut value) } == PAM_SUCCESS;
         (ok && !value.is_null()).then(|| unsafe { CStr::from_ptr(value.cast()) }.to_owned())
+    }
+
+    /// From the environment that the session will get.
+    pub fn variable(&self, name: &CStr) -> Option<CString> {
+        let value = unsafe { pam_getenv(self.0, name.as_ptr()) };
+        (!value.is_null()).then(|| unsafe { CStr::from_ptr(value) }.to_owned())
     }
 
     pub fn set_password(&self, password: &CStr) {

@@ -94,7 +94,7 @@ def session(remote=0, seat="seat0", active=True):
 
 shutil.copy(f"{ROOT}/target/debug/libpam_linux_pin_tpm.so", f"{T}/module.so")
 # Like "setup.sh enable": our line, then the password.
-for name in ("pin-test", "polkit-1"):
+for name in ("pin-test", "polkit-1", "gdm-password"):
     write(f"/etc/pam.d/{name}", f"-auth sufficient {T}/module.so socket={SOCKET}\n"
           "auth required pam_unix.so try_first_pass\naccount required pam_permit.so\n")
 
@@ -155,12 +155,13 @@ libc.calloc.restype = libc.strdup.restype = c_void_p
 libc.calloc.argtypes = [ctypes.c_size_t, ctypes.c_size_t]
 pam.pam_start.argtypes = [c_char_p, c_char_p, POINTER(Conversation), POINTER(c_void_p)]
 pam.pam_set_item.argtypes = [c_void_p, c_int, c_char_p]
+pam.pam_putenv.argtypes = [c_void_p, c_char_p]
 for function in (pam.pam_authenticate, pam.pam_setcred, pam.pam_end):
     function.argtypes = [c_void_p, c_int]
 PAM_RHOST, PAM_RUSER, PAM_ESTABLISH_CRED = 4, 8, 2
 
 
-def log_in(service, answers, ruser, rhost):
+def log_in(service, answers, ruser, rhost, seat):
     """Returns whether it worked, and everything that was asked and said."""
     seen, left = [], list(answers)
 
@@ -184,6 +185,8 @@ def log_in(service, answers, ruser, rhost):
         pam.pam_set_item(handle, PAM_RUSER, ruser.encode())
     if rhost:
         pam.pam_set_item(handle, PAM_RHOST, rhost.encode())
+    if seat:
+        pam.pam_putenv(handle, f"XDG_SEAT={seat}".encode())
     result = pam.pam_authenticate(handle, 0)
     if result == 0:
         result = pam.pam_setcred(handle, PAM_ESTABLISH_CRED)
@@ -195,9 +198,10 @@ failed = False
 
 
 def check(what, answers, works, says=(), never=(), ruser=NAME, rhost=None, as_user=False,
-          service="pin-test", connected=None):
+          service="pin-test", connected=None, seat=None):
     """In a process of its own, as sudo (root, who says for whom) or as a lock screen, or
-    like polkit's helper, to which the user with the number `connected` is connected."""
+    like polkit's helper, to which the user with the number `connected` is connected,
+    or like GDM, which asks for the screen `seat`."""
     global failed
     read, out = os.pipe()
     child = os.fork()
@@ -213,7 +217,7 @@ def check(what, answers, works, says=(), never=(), ruser=NAME, rhost=None, as_us
             pair = socket.socketpair()
             os.seteuid(0)
             os.dup2(pair[0].fileno(), 0)
-        os.write(out, repr(log_in(service, answers, ruser, rhost)).encode())
+        os.write(out, repr(log_in(service, answers, ruser, rhost, seat)).encode())
         os._exit(0)
     os.close(out)
     with os.fdopen(read) as pipe:
@@ -257,7 +261,17 @@ check("from another computer", [PIN], False, never=[OFFER], rhost="192.0.2.1")
 check("polkit, asked by the user", [PIN], True, says=[OFFER], service="polkit-1", connected=UID)
 check("polkit, asked by another user", [PIN], False, never=[OFFER], service="polkit-1", connected=UID + 1)
 check("polkit, asked by nobody known", [PIN], False, never=[OFFER], service="polkit-1")
+GDM = {"service": "gdm-password", "ruser": None}
+check("GNOME's lock screen", [PIN], True, says=[OFFER], seat="seat0", **GDM)
+check("GNOME's lock screen, with the password", [PASSWORD], True, says=[OFFER], seat="seat0", **GDM)
+check("GDM at another screen", [PIN], False, never=[OFFER], seat="seat1", **GDM)
+check("GDM without a screen", [PIN], False, never=[OFFER], **GDM)
+check("GDM for another computer", [PIN], False, never=[OFFER], seat="seat0", rhost="0.0.0.0", **GDM)
+session(active=False)
+check("GDM's login screen", [PIN], False, never=[OFFER], seat="seat0", **GDM)
+check("GDM's login screen, with the password", [PASSWORD], True, never=[OFFER], seat="seat0", **GDM)
 session(remote=1)
+check("GDM, but the session is remote", [PIN], False, never=[OFFER], seat="seat0", **GDM)
 check("a remote session", [PIN], False, never=[OFFER])
 session(seat=None)
 check("a session without a screen", [PIN], False, never=[OFFER])

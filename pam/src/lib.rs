@@ -22,6 +22,9 @@ use zeroize::Zeroizing;
 /// Set once this module has let the user in.
 const GRANTED: &CStr = c"linux_pin_tpm_granted";
 
+/// What GDM calls itself when it asks for a password, as opposed to a fingerprint.
+const GDM: &CStr = c"gdm-password";
+
 /// What the daemon says is left when no wrong PIN was tried.
 const ATTEMPTS: u8 = 5;
 
@@ -173,14 +176,20 @@ fn may_use_pin(pam: &Pam, name: &CStr, uid: u32) -> bool {
     {
         return false;
     }
+    // GNOME's lock screen lets GDM ask, which runs as root, names nobody and also asks
+    // for the first login. But only behind the lock screen the user's own session is the
+    // one on that screen; at a login it is that of GDM or of someone else.
+    let gdm = caller == 0 && pam.item(ffi::PAM_SERVICE).is_some_and(|s| s.as_c_str() == GDM);
+    let seat = if gdm { pam.variable(c"XDG_SEAT") } else { None };
     uid != 0
         && match asking {
             Some(asking) => asking.as_c_str() == name && (caller == 0 || caller == uid),
+            None if gdm => seat.is_some(),
             None => caller == uid,
         }
         && pam.item(ffi::PAM_RHOST).is_none_or(|h| h.is_empty())
         && !password_locked(name)
-        && session::is_local(uid, None)
+        && session::is_local(uid, seat.as_deref())
 }
 
 fn ask(socket: &Path, op: Op, uid: u32, pin: Option<Pin>, seconds: u64) -> Option<(Status, u8)> {

@@ -1,7 +1,8 @@
 #!/bin/bash
 # Boots a real system with a simulated TPM and logs in there with a PIN: systemd, logind,
 # SELinux and a restart, which containers cannot show. Nothing of this computer is changed.
-#   tests/vm.sh CLOUD_IMAGE.qcow2
+#   tests/vm.sh CLOUD_IMAGE.qcow2 [gnome]
+# With "gnome" it uses the lock screen of GNOME instead; SHOTS=FOLDER keeps pictures of it.
 # Needs /dev/kvm, qemu, swtpm, cloud-localds and 6 GB of memory. Do not run it as root.
 set -euo pipefail
 image=$(readlink -f "$1")
@@ -40,7 +41,7 @@ step "booting"
 swtpm socket --tpm2 --tpmstate "dir=$work/tpm" --ctrl "type=unixio,path=$work/tpm.sock" \
     --pid "file=$work/swtpm.pid" --daemon
 # The screen exists but nobody sees it: the test user needs a session at the machine.
-qemu-system-x86_64 -enable-kvm -cpu host -smp "$(nproc)" -m 5G -display none -vga std \
+qemu-system-x86_64 -enable-kvm -cpu host -smp "$(nproc)" -m 5G -display none -vga virtio -monitor "unix:$work/monitor,server=on,wait=off" \
     -drive "file=$work/disk.qcow2,if=virtio" -drive "file=$work/seed.img,if=virtio,format=raw" \
     -netdev user,id=net,hostfwd=tcp:127.0.0.1:2222-:22 -device virtio-net-pci,netdev=net \
     -chardev "socket,id=tpm,path=$work/tpm.sock" -tpmdev emulator,id=tpm,chardev=tpm -device tpm-crb,tpmdev=tpm \
@@ -111,6 +112,12 @@ part() {
 failed=0
 part setup
 [ $failed = 0 ] || exit 1
+if [ "${2:-}" = gnome ]; then
+    system=$(root '. /etc/os-release; echo $ID')
+    . tests/vm_gnome.sh
+    [ $failed = 0 ] && echo "vm: all good"
+    exit $failed
+fi
 part logins
 
 step "over SSH the PIN is not asked for"

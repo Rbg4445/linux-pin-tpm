@@ -55,7 +55,7 @@ usage() {
                       güncellemek için yeniden çalıştır
   install passkey     aynısı, ama yalnızca siteler için: tarayıcıda passkey;
                       bu bilgisayara girişte hiçbir şey değişmez
-  enable  YER         orada PIN kullan: sudo, kde (kilit ekranı) veya admin
+  enable  YER         orada PIN kullan: sudo, kde veya gnome (kilit ekranı), admin
                       (yönetici izni isteyen pencereler)
   disable YER         orada yalnızca şifre kullan
   enable  passkey     tarayıcılara PIN'li passkey sun (deneysel)
@@ -80,7 +80,7 @@ usage: linux-pin-tpm-setup <command>
                       KDE screen
   install passkey     the same, but only for websites: passkeys in browsers, and
                       nothing about logging in to this computer changes
-  enable  WHERE       use the PIN there: sudo, kde (the lock screen) or admin (the
+  enable  WHERE       use the PIN there: sudo, kde or gnome (the lock screen), admin (the
                       windows that ask before a program acts as administrator)
   disable WHERE       use only the password there
   enable  passkey     offer passkeys behind the PIN to browsers (experimental)
@@ -101,7 +101,7 @@ usage: ./setup.sh <command>
                       KDE screen; run it again to update
   install passkey     the same, but only for websites: passkeys in browsers, and
                       nothing about logging in to this computer changes
-  enable  WHERE       use the PIN there: sudo, kde (the lock screen) or admin (the
+  enable  WHERE       use the PIN there: sudo, kde or gnome (the lock screen), admin (the
                       windows that ask before a program acts as administrator)
   disable WHERE       use only the password there
   enable  passkey     offer passkeys behind the PIN to browsers (experimental)
@@ -188,6 +188,8 @@ put() {
 pam_file() {
     case $1 in
         sudo | sudo-i | kde) echo "/etc/pam.d/$1" ;;
+        # GDM asks for GNOME's lock screen. The module tells that from a login.
+        gnome) echo /etc/pam.d/gdm-password ;;
         # The windows that ask before a program may act as administrator.
         admin) echo /etc/pam.d/polkit-1 ;;
         *) usage ;;
@@ -204,7 +206,8 @@ enabled() { grep -qs "^[^#]*$MODULE" "$(pam_file "$1")"; }
 
 # Modules that must also agree, but which the PIN skips, being asked first.
 skipped() {
-    sed -nE 's/^[[:space:]]*-?auth[[:space:]]+(required|requisite|\[[^]]*\])[[:space:]]+([^[:space:]]*\/)?(pam_[a-z0-9_]+\.so).*/\3/p' "$1" |
+    # Debian's GDM keeps root out like this; so does our module.
+    sed -E '/pam_succeed_if\.so[[:space:]]+user != root/d' "$1" | sed -nE 's/^[[:space:]]*-?auth[[:space:]]+(required|requisite|\[[^]]*\])[[:space:]]+([^[:space:]]*\/)?(pam_[a-z0-9_]+\.so).*/\3/p' |
         grep -vxE 'pam_(env|unix|deny|permit|selinux_permit|faillock|faildelay|nologin|linux_pin_tpm)\.so' | sort -u | tr '\n' ' ' || true
 }
 
@@ -435,6 +438,8 @@ do_install() {
     else
         say "Plasma's lock screen was not found, so the PIN is not used anywhere yet" \
         "Plasma'nın kilit ekranı bulunamadı, yani PIN henüz hiçbir yerde kullanılmıyor"
+        [ ! -x /usr/bin/gnome-shell ] || tell "For GNOME's lock screen (new, try it with care): $SELF enable gnome" \
+            "GNOME'un kilit ekranı için (yeni, dikkatli dene): $SELF enable gnome"
     fi
     tell "Done. To use the PIN for sudo as well: $SELF enable sudo" \
         "Tamam. PIN'i sudo için de kullanmak istersen: $SELF enable sudo"
@@ -448,6 +453,7 @@ do_off() {
     disable sudo-i
     disable admin
     disable kde
+    disable gnome
     # A "required" line someone added by hand would lock them out.
     local others
     others=$(grep -ls "^[^#]*$MODULE" /etc/pam.d/* /etc/pam.conf /usr/lib/pam.d/* || true)
@@ -490,7 +496,7 @@ do_uninstall() {
 do_status() {
     local service
     systemctl is-active --quiet linux-pin-tpmd && say "daemon: running" "servis: çalışıyor" || say "daemon: not running" "servis: çalışmıyor"
-    for service in kde sudo admin; do
+    for service in kde gnome sudo admin; do
         enabled $service && say "$service: PIN or password" "$service: PIN veya şifre" || say "$service: password only" "$service: yalnızca şifre"
     done
     systemctl is-active --quiet linux-pin-tpm-uhid && say "passkeys: offered to browsers" "passkey: tarayıcılara açık" || say "passkeys: off" "passkey: kapalı"

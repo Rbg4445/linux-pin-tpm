@@ -79,8 +79,13 @@ Güncellemek için `install`'ı yeniden çalıştırın. PIN kutusu bir sonraki 
 açışta görünür. Açılış ekranına, SSH'a ve `system-auth`'a dokunmaz; şifre her
 yerde çalışmaya devam eder.
 
-**Arch paketi.** Henüz AUR'da değil, ama dosyaları [dist/arch](dist/arch)
-klasöründe. `setup.sh` ile aynı komutları alan `linux-pin-tpm-setup` programını
+**Arch paketi** `pinguin`. AUR şu an yeni hesap almadığı için orada değil. Bunun
+yerine [dist/arch](dist/arch) klasöründen derleyin; daha önce `setup.sh` ile
+kurduysanız önce `./setup.sh uninstall` çalıştırın:
+
+    cd dist/arch && makepkg -si
+
+`setup.sh` ile aynı komutları alan `linux-pin-tpm-setup` programını
 kurar. `linux-pin-tpm-setup install` çalıştırılana kadar hiçbir şey açılmaz. Paket
 silinirken PIN önce her yerde kapatılır.
 

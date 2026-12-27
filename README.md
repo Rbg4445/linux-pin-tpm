@@ -84,8 +84,13 @@ Run `install` again to update. The PIN box appears after you next log in. The
 login screen, SSH and `system-auth` are left alone, and the password keeps
 working everywhere.
 
-**Arch package.** Not in the AUR yet, but the files are in
-[dist/arch](dist/arch). It installs `linux-pin-tpm-setup`, which takes the same
+**Arch package** `pinguin`. Not in the AUR, which takes no new accounts at the
+moment. Build it from [dist/arch](dist/arch) instead, after `./setup.sh uninstall`
+if you used that before:
+
+    cd dist/arch && makepkg -si
+
+It installs `linux-pin-tpm-setup`, which takes the same
 commands as `setup.sh`. Nothing is on until you run `linux-pin-tpm-setup install`,
 and removing the package first turns the PIN off everywhere.
 

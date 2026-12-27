@@ -18,6 +18,7 @@ license = "(MIT OR Apache-2.0) AND LGPL-3.0-or-later"
 
 [dependencies]
 argon2 = { version = "0.5", default-features = false, features = ["alloc", "zeroize"] }
+libc = "0.2"
 linux-pin-tpm-proto = { path = "proto" }
 p256 = { version = "0.13", default-features = false, features = ["ecdsa"] }
 rpassword = "7"

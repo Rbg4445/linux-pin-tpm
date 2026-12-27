@@ -27,6 +27,7 @@ SETTINGS=/usr/local/share/applications/linux-pin-tpm-settings.desktop
 MARK='# linux-pin-tpm: the next line offers the PIN; setup.sh removes both'
 # The dash: say nothing if the module is missing.
 LINE="-auth sufficient $MODULE"
+WALLET_MARK='# linux-pin-tpm: the next line opens KWallet at login; setup.sh removes both'
 CREATED='# linux-pin-tpm: this file was created by setup.sh from'
 
 if [ $PACKAGED = yes ]; then
@@ -55,9 +56,12 @@ usage() {
                       güncellemek için yeniden çalıştır
   install passkey     aynısı, ama yalnızca siteler için: tarayıcıda passkey;
                       bu bilgisayara girişte hiçbir şey değişmez
-  enable  YER         orada PIN kullan: sudo, kde (kilit ekranı) veya admin
-                      (yönetici izni isteyen pencereler)
+  enable  YER         orada PIN kullan: sudo, kde (kilit ekranı), admin (yönetici
+                      izni isteyen pencereler), veya gdm (giriş ekranı)
   disable YER         orada yalnızca şifre kullan
+  enable  keyring     giriş ekranında PIN, GNOME Keyring ve KWallet'ı da açsın;
+                      şifreni TPM ile şifreleyip saklar (gdm gerekir)
+  disable keyring     bunu durdur ve saklanan şifreyi sil
   enable  passkey     tarayıcılara PIN'li passkey sun (deneysel)
   disable passkey     bunu durdur; passkey'ler ~/.local/share/linux-pin-tpm içinde kalır
 USAGE
@@ -80,9 +84,13 @@ usage: linux-pin-tpm-setup <command>
                       KDE screen
   install passkey     the same, but only for websites: passkeys in browsers, and
                       nothing about logging in to this computer changes
-  enable  WHERE       use the PIN there: sudo, kde (the lock screen) or admin (the
-                      windows that ask before a program acts as administrator)
+  enable  WHERE       use the PIN there: sudo, kde (the lock screen), admin (the
+                      windows that ask before a program acts as administrator),
+                      or gdm (the login screen)
   disable WHERE       use only the password there
+  enable  keyring     let the PIN open GNOME Keyring and KWallet at the login screen;
+                      stores your password, encrypted by the TPM (needs gdm)
+  disable keyring     stop that and delete the stored password
   enable  passkey     offer passkeys behind the PIN to browsers (experimental)
   disable passkey     stop that; the passkeys stay in ~/.local/share/linux-pin-tpm
   off                 turn everything off but keep the PINs
@@ -101,9 +109,13 @@ usage: ./setup.sh <command>
                       KDE screen; run it again to update
   install passkey     the same, but only for websites: passkeys in browsers, and
                       nothing about logging in to this computer changes
-  enable  WHERE       use the PIN there: sudo, kde (the lock screen) or admin (the
-                      windows that ask before a program acts as administrator)
+  enable  WHERE       use the PIN there: sudo, kde (the lock screen), admin (the
+                      windows that ask before a program acts as administrator),
+                      or gdm (the login screen)
   disable WHERE       use only the password there
+  enable  keyring     let the PIN open GNOME Keyring and KWallet at the login screen;
+                      stores your password, encrypted by the TPM (needs gdm)
+  disable keyring     stop that and delete the stored password
   enable  passkey     offer passkeys behind the PIN to browsers (experimental)
   disable passkey     stop that; the passkeys stay in ~/.local/share/linux-pin-tpm
   uninstall           undo everything and delete all PINs, and with them
@@ -190,6 +202,7 @@ pam_file() {
         sudo | sudo-i | kde) echo "/etc/pam.d/$1" ;;
         # The windows that ask before a program may act as administrator.
         admin) echo /etc/pam.d/polkit-1 ;;
+        gdm) echo /etc/pam.d/gdm-password ;;
         *) usage ;;
     esac
 }
@@ -200,22 +213,33 @@ own_sudo_i() {
     [ -e /etc/pam.d/sudo-i ] && ! grep -qE '^[^#]*(include|substack)[[:space:]]+sudo([[:space:]]|$)' /etc/pam.d/sudo-i
 }
 
+# Whether this system has that service at all.
+present() {
+    local file
+    file=$(pam_file "$1")
+    [ -e "$file" ] || [ -e "/usr/lib/pam.d/${file##*/}" ]
+}
+
 enabled() { grep -qs "^[^#]*$MODULE" "$(pam_file "$1")"; }
 
 # Modules that must also agree, but which the PIN skips, being asked first.
 skipped() {
-    sed -nE 's/^[[:space:]]*-?auth[[:space:]]+(required|requisite|\[[^]]*\])[[:space:]]+([^[:space:]]*\/)?(pam_[a-z0-9_]+\.so).*/\3/p' "$1" |
+    sed -nE "/^$MARK\$/,\$"' s/^[[:space:]]*-?auth[[:space:]]+(required|requisite|\[[^]]*\])[[:space:]]+([^[:space:]]*\/)?(pam_[a-z0-9_]+\.so).*/\3/p' "$1" |
         grep -vxE 'pam_(env|unix|deny|permit|selinux_permit|faillock|faildelay|nologin|linux_pin_tpm)\.so' | sort -u | tr '\n' ' ' || true
 }
 
 # Without our lines.
 stripped() {
     awk -v mark="$MARK" -v line="$LINE" \
-        '$0 == mark { after = 1; next } after && $0 == line { after = 0; next } { after = 0 } 1' "$1"
+        '$0 == mark { after = 1; next }
+        after && ($0 == line || $0 == line " login") { after = 0; next }
+        { after = 0 } 1' "$1"
 }
 
 enable() {
-    local file source tmp others
+    local file source tmp others line=$LINE before='^[[:blank:]]*(-?auth|@include)[[:blank:]]'
+    # After the checks that keep people out, such as pam_nologin.
+    [ "$1" != gdm ] || line="$LINE login" before='^[[:blank:]]*(@include[[:blank:]]+common-auth|auth[[:blank:]]+(include|substack)[[:blank:]])'
     file=$(pam_file "$1")
     enabled "$1" && { say "$1 already offers the PIN" "$1 zaten PIN soruyor"; return; }
     # A module that cannot be loaded must never get into a PAM file.
@@ -229,13 +253,13 @@ enable() {
         source=/usr/lib/pam.d/${file##*/}
         [ -e "$source" ] || die "there is no PAM file for $1" "$1 için PAM dosyası yok"
     fi
-    grep -qE '^[[:space:]]*(-?auth|@include)[[:space:]]' "$source" || die "$source looks unusual; not touching it" \
+    grep -qE "$before" "$source" || die "$source looks unusual; not touching it" \
         "$source alışılmışın dışında görünüyor; dokunulmadı"
     tmp=$(mktemp)
     {
         [ "$source" = "$file" ] || echo "$CREATED $source"
-        awk -v mark="$MARK" -v line="$LINE" \
-            '!done && /^[ \t]*(-?auth|@include)[ \t]/ { print mark; print line; done = 1 } 1' "$source"
+        awk -v mark="$MARK" -v line="$line" -v before="$before" \
+            '!done && $0 ~ before { print mark; print line; done = 1 } 1' "$source"
     } >"$tmp"
     put "$(stat -c %a "$source")" "$tmp" "$file"
     rm -f "$tmp"
@@ -253,6 +277,8 @@ disable() {
     local file source tmp
     file=$(pam_file "$1")
     enabled "$1" || return 0
+    # Of no use without the PIN there.
+    [ "$1" != gdm ] || disable_keyring
     tmp=$(mktemp)
     stripped "$file" >"$tmp"
     if grep -q "^[^#]*$MODULE" "$tmp"; then
@@ -273,6 +299,55 @@ disable() {
     fi
     rm -f "$tmp"
     say "$1 uses only the password" "$1 yalnızca şifre soruyor"
+}
+
+enable_keyring() {
+    local file tmp uid=${SUDO_UID:-0}
+    file=$(pam_file gdm)
+    enabled gdm || die "this works at the login screen only; first run: $SELF enable gdm" \
+        "bu yalnızca giriş ekranında çalışır; önce çalıştır: $SELF enable gdm"
+    [ "$uid" != 0 ] || die "run this as your normal user" "bunu normal kullanıcınla çalıştır"
+    say "your password will be stored, encrypted by the TPM; whoever has this computer and your PIN can then get at it and at everything in the keyring" \
+        "şifren TPM ile şifrelenip saklanacak; bu bilgisayarı ve PIN'ini ele geçiren, şifreni ve anahtarlıktaki her şeyi de alabilir"
+    $BIN/linux-pin-tpm store-password --uid "$uid" || die "nothing was changed" "hiçbir şey değişmedi"
+    if ! [ -e "$(module_dir)/pam_kwallet5.so" ]; then
+        say "KWallet cannot be opened at login; its PAM module is not installed" \
+        "KWallet girişte açılamaz; PAM modülü kurulu değil"
+    elif ! grep -q '^[^#]*pam_kwallet' "$file"; then
+        tmp=$(mktemp)
+        # After the modules that check the password.
+        awk -v mark="$WALLET_MARK" '
+            !done && /^[[:blank:]]*(@include[[:blank:]]+common-account|-?account[[:blank:]])/ {
+                print mark; print "-auth optional pam_kwallet5.so"; done = 1
+            }
+            { print }
+            END { print mark; print "-session optional pam_kwallet5.so auto_start" }' "$file" >"$tmp"
+        put "$(stat -c %a "$file")" "$tmp" "$file"
+        rm -f "$tmp"
+    fi
+    say "from the next login on, the PIN opens the keyring, and KWallet if its password is your login password" \
+        "bir sonraki girişten itibaren PIN anahtarlığı, şifresi giriş şifrenle aynıysa KWallet'ı da açar"
+    say "after changing your password, run this again" "şifreni değiştirince bunu yeniden çalıştır"
+}
+
+disable_keyring() {
+    local file tmp uid=${SUDO_UID:-0}
+    file=$(pam_file gdm)
+    if grep -qsxF "$WALLET_MARK" "$file"; then
+        tmp=$(mktemp)
+        awk -v mark="$WALLET_MARK" '$0 == mark { after = 1; next }
+            after && /^-(auth|session) optional pam_kwallet5\.so/ { after = 0; next }
+            { after = 0 } 1' "$file" >"$tmp"
+        put "$(stat -c %a "$file")" "$tmp" "$file"
+        rm -f "$tmp"
+    fi
+    [ "$uid" != 0 ] && [ -x $BIN/linux-pin-tpm ] || return 0
+    if $BIN/linux-pin-tpm forget-password --uid "$uid" >/dev/null; then
+        say "your login password is not stored" "giriş şifren saklanmıyor"
+    else
+        say "could not delete the stored password; it is in /var/lib/private/linux-pin-tpm" \
+        "saklanan şifre silinemedi; /var/lib/private/linux-pin-tpm içinde"
+    fi
 }
 
 enable_passkey() {
@@ -444,6 +519,7 @@ do_install() {
 
 do_off() {
     disable_passkey
+    disable gdm
     disable sudo
     disable sudo-i
     disable admin
@@ -490,7 +566,8 @@ do_uninstall() {
 do_status() {
     local service
     systemctl is-active --quiet linux-pin-tpmd && say "daemon: running" "servis: çalışıyor" || say "daemon: not running" "servis: çalışmıyor"
-    for service in kde sudo admin; do
+    for service in kde sudo admin gdm; do
+        [ $service != gdm ] || present gdm || continue
         enabled $service && say "$service: PIN or password" "$service: PIN veya şifre" || say "$service: password only" "$service: yalnızca şifre"
     done
     systemctl is-active --quiet linux-pin-tpm-uhid && say "passkeys: offered to browsers" "passkey: tarayıcılara açık" || say "passkeys: off" "passkey: kapalı"
@@ -526,7 +603,7 @@ case $command in
         esac
         ;;
     uninstall | off) [ $# = 1 ] || usage ;;
-    enable | disable) [ $# = 2 ] || usage; [ "$2" = passkey ] || pam_file "$2" >/dev/null ;;
+    enable | disable) [ $# = 2 ] || usage; case $2 in passkey | keyring) ;; *) pam_file "$2" >/dev/null ;; esac ;;
     status) [ $# = 1 ] || usage; do_status; exit ;;
     packages)
         [ $# = 1 ] || usage
@@ -587,7 +664,7 @@ case $command in
     *)
         # The PIN box, for those who first installed without the lock screen.
         [ "$command $2" != "enable kde" ] || install_box || true
-        if [ "$2" = passkey ]; then "${command}_passkey"; else "$command" "$2"; fi
+        case $2 in passkey | keyring) "${command}_$2" ;; *) "$command" "$2" ;; esac
         [ "$command $2" != "enable sudo" ] || ! own_sudo_i || enable sudo-i
         [ "$command $2" != "disable sudo" ] || disable sudo-i
         ;;

@@ -63,7 +63,7 @@ doğrular, şifren yedekte kalır. Komutların ve dosyaların adı, projenin ilk
 - TPM'in deneme sayacı LUKS veya BitLocker PIN'leriyle ortaktır. Servis bu
   yüzden TPM haklarının son çeyreğini hiç kullanmaz.
 - PAM modülü yalnızca bilgisayarın başında açık oturumu olan kullanıcıya PIN
-  sorar. SSH'ta, `su` ile ve ilk girişte şifre istenir.
+  sorar. SSH'ta ve `su` ile şifre istenir; GDM için açılmadıysa ilk girişte de.
 - PIN yerine şifre yazılabilir; boş bırakılırsa şifreye geçilir.
 - İstemci 5 saniyede yanıt alamazsa vazgeçer. Takılan servis kendini kapatır,
   systemd yeniden başlatır.
@@ -86,6 +86,8 @@ Gerekenler: TPM 2.0, systemd ve Rust 1.85. Depoyu indirip içinde:
     ./setup.sh install       # derler, kurar, PIN belirletir, KDE kilit ekranında açar
     ./setup.sh enable sudo   # isterseniz sudo'da da
     ./setup.sh enable admin  # masaüstünün yönetici izni pencerelerinde de (polkit)
+    ./setup.sh enable gdm    # GNOME giriş ekranında da (Plasma'yı başlatsa bile)
+    ./setup.sh enable keyring # orada GNOME Keyring ve KWallet'ı da aç; önce SECURITY.tr.md
     ./setup.sh status
     ./setup.sh report        # hata bildirirken yapıştırılacak bilgiler
     ./setup.sh uninstall     # her şeyi geri alır, PIN'leri siler

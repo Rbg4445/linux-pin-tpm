@@ -11,12 +11,15 @@ use std::{
     path::PathBuf,
     time::{Duration, SystemTime},
 };
+use zeroize::Zeroizing;
 
 /// Wrong PINs in a row that block a user.
 pub const MAX_FAILURES: u8 = 5;
 /// The first block. Each further one is twice as long, until the right PIN.
 const FIRST_BLOCK_SECS: u64 = 5 * 60;
 const LONGEST_BLOCK_SECS: u64 = 24 * 60 * 60;
+/// What a TPM can encrypt as one piece.
+const MAX_SECRET: usize = 128;
 /// Small corrections of the clock are normal.
 const CLOCK_TOLERANCE_SECS: u64 = 5;
 
@@ -98,6 +101,71 @@ impl Service {
         (Reply { status, attempts_left: self.attempts_left(req.uid).unwrap_or(0) }, answer)
     }
 
+    /// Every request that carries data.
+    pub fn handle_with_data(
+        &mut self,
+        caller: u32,
+        req: &Request,
+        data: &[u8],
+    ) -> (Reply, Zeroizing<Vec<u8>>) {
+        if !matches!(req.op, Op::StorePassword | Op::Login) {
+            let (reply, answer) = self.handle_passkey(caller, req, data);
+            return (reply, answer.into());
+        }
+        // Not for the user: programs of theirs must not get at the password,
+        // which is worth more than the PIN.
+        if caller != 0 {
+            return (Reply { status: Status::Denied, attempts_left: 0 }, Vec::new().into());
+        }
+        let result = match req.op {
+            Op::Login => self.login(req),
+            _ => self.store_password(req.uid, data).map(|status| (status, Vec::new().into())),
+        };
+        let (status, answer) = result.unwrap_or_else(|e| {
+            eprintln!("request {:?} for uid {} failed: {e}", req.op, req.uid);
+            let status = match e {
+                Error::WrongTpm => Status::WrongTpm,
+                _ => Status::Failed,
+            };
+            (status, Vec::new().into())
+        });
+        (Reply { status, attempts_left: self.attempts_left(req.uid).unwrap_or(0) }, answer)
+    }
+
+    fn store_password(&mut self, uid: u32, password: &[u8]) -> Result<Status> {
+        let Some(key) = self.store.key(uid)? else {
+            return Ok(Status::NotEnrolled);
+        };
+        if password.is_empty() || password.len() > MAX_SECRET {
+            return Ok(Status::Invalid);
+        }
+        let sealed = self.engine()?.seal(&key, password)?;
+        self.store.set_password(uid, Some(&sealed))?;
+        eprintln!("stored the login password of uid {uid}, encrypted by the TPM");
+        Ok(Status::Ok)
+    }
+
+    fn login(&mut self, req: &Request) -> Result<(Status, Zeroizing<Vec<u8>>)> {
+        let nothing = || Zeroizing::new(Vec::new());
+        let Some(key) = self.store.key(req.uid)? else {
+            return Ok((Status::NotEnrolled, nothing()));
+        };
+        let status = self.check(req.uid, &key, req.pin.as_ref())?;
+        let (Status::Ok, Some(pin)) = (status, &req.pin) else {
+            return Ok((status, nothing()));
+        };
+        // The PIN was right. Trouble with the password must not undo that.
+        let password = self.store.password(req.uid).and_then(|sealed| match sealed {
+            Some(sealed) => self.engine()?.unseal(req.uid, &key, pin, &sealed),
+            None => Ok(nothing()),
+        });
+        let password = password.unwrap_or_else(|e| {
+            eprintln!("cannot decrypt the login password of uid {}: {e}", req.uid);
+            nothing()
+        });
+        Ok((Status::Ok, password))
+    }
+
     fn run_passkey(&mut self, req: &Request, data: &[u8]) -> Result<(Status, Vec<u8>)> {
         let Some(key) = self.store.key(req.uid)? else {
             return Ok((Status::NotEnrolled, Vec::new()));
@@ -125,7 +193,9 @@ impl Service {
 
     fn run(&mut self, caller: u32, req: &Request) -> Result<Status> {
         let root = caller == 0;
-        if !root && (caller != req.uid || matches!(req.op, Op::Reset | Op::Remove)) {
+        if !root
+            && (caller != req.uid || matches!(req.op, Op::Reset | Op::Remove | Op::ForgetPassword))
+        {
             return Ok(Status::Denied);
         }
         match req.op {
@@ -155,6 +225,10 @@ impl Service {
                     }
                     self.engine()?.change_pin(req.uid, &old, pin, new_pin)?
                 };
+                if root {
+                    // Encrypted for the old PIN key, so nobody can read it any more.
+                    self.store.set_password(req.uid, None)?;
+                }
                 self.store.set_key(req.uid, &key)?;
                 // The new PIN counts already, so this must not look like a failure.
                 if let Err(e) = self.unblock(req.uid) {
@@ -163,7 +237,17 @@ impl Service {
                 eprintln!("uid {caller} set the PIN of uid {}", req.uid);
                 Ok(Status::Ok)
             }
-            Op::PasskeyCreate | Op::PasskeySign | Op::WrongPins => Ok(Status::Invalid),
+            Op::PasskeyCreate | Op::PasskeySign | Op::WrongPins | Op::StorePassword | Op::Login => {
+                Ok(Status::Invalid)
+            }
+            Op::ForgetPassword => {
+                self.store.set_password(req.uid, None)?;
+                Ok(Status::Ok)
+            }
+            Op::PasswordStatus => Ok(match self.store.password(req.uid)? {
+                Some(_) => Status::Ok,
+                None => Status::NotEnrolled,
+            }),
             Op::Reset => {
                 self.unblock(req.uid)?;
                 Ok(Status::Ok)

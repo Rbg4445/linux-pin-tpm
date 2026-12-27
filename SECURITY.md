@@ -58,6 +58,15 @@ in this repository's Security tab.
   the same way. To avoid that, use the PIN for only one of the
   two: `./setup.sh disable sudo`. All of this is also true for the administrator
   windows (`admin`).
+- **The PIN on the login screen.** With `enable gdm`, whoever has the computer can
+  try PINs right after it starts, 5 before the first block. Do not add the module's
+  `login` option to a service that can be reached over the network.
+- **A stored login password.** With `enable keyring`, the TPM keeps your password and
+  gives it out for the PIN. Only `root` can ask the daemon for it, but whoever has the
+  computer and finds the PIN, as described under "A stolen computer" below, gets your
+  password, the keyring and the wallet. The password is encrypted on its way from the
+  TPM, so listening is not enough; but someone who changes what passes between the
+  processor and the TPM during a login could have it sent in clear text.
 - **After a break-in, a new password is not enough.** The PIN stays valid. Also run
   `sudo linux-pin-tpm remove --uid NUMBER` for every account, and remove its passkeys
   and SSH keys from the websites and servers. That matters most: who was `root` and

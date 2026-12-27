@@ -1,4 +1,9 @@
-//! `auth sufficient pam_linux_pin_tpm.so [socket=PATH]`
+//! `auth sufficient pam_linux_pin_tpm.so [socket=PATH] [login]`
+//!
+//! `login`: for the login screen, where nobody has a session yet. Never use it
+//! for a service that can be reached over the network. If the user's password is
+//! stored, the right PIN fetches it, and the modules after this one check it and
+//! open the keyring and the wallet with it, as if it had been typed.
 //!
 //! Every problem ends in `PAM_IGNORE`, which leaves the decision to the next
 //! module, normally the password. Success is returned for one thing only: the
@@ -10,7 +15,7 @@ mod session;
 
 use ffi::{Pam, PamHandle};
 use libc::{c_char, c_int};
-use linux_pin_tpm_proto::{Op, Pin, Request, Status, client, turkish};
+use linux_pin_tpm_proto::{Op, Pin, Request, Status, client, shadow, turkish};
 use std::{
     ffi::CStr,
     panic,
@@ -37,7 +42,7 @@ pub unsafe extern "C" fn pam_sm_authenticate(
     // Unwinding into C is undefined behaviour.
     panic::catch_unwind(|| {
         let pam = unsafe { Pam::new(pamh) };
-        authenticate(&pam, socket(unsafe { ffi::args(argc, argv) }))
+        authenticate(&pam, &unsafe { ffi::args(argc, argv) })
     })
     .unwrap_or(ffi::PAM_IGNORE)
 }
@@ -61,11 +66,12 @@ pub unsafe extern "C" fn pam_sm_setcred(
     if granted.unwrap_or(false) { ffi::PAM_SUCCESS } else { ffi::PAM_IGNORE }
 }
 
-fn authenticate(pam: &Pam, socket: PathBuf) -> c_int {
+fn authenticate(pam: &Pam, args: &[&CStr]) -> c_int {
+    let socket = socket(args);
     let Some((name, uid)) = pam.user() else {
         return ffi::PAM_IGNORE;
     };
-    if !may_use_pin(pam, &name, uid) {
+    if !may_use_pin(pam, &name, uid, args) {
         return ffi::PAM_IGNORE;
     }
     // Our box on the lock screen knows the English words and translates them itself.
@@ -97,9 +103,17 @@ fn authenticate(pam: &Pam, socket: PathBuf) -> c_int {
         pam.set_password(answer);
         return ffi::PAM_IGNORE;
     };
-    match ask(&socket, Op::Verify, uid, Some(pin), 5) {
+    let (answer, stored) = if unsafe { libc::getuid() } == 0 && args.contains(&c"login") {
+        ask_login(&socket, uid, pin)
+    } else {
+        (ask(&socket, Op::Verify, uid, Some(pin), 5), Zeroizing::new(Vec::new()))
+    };
+    match answer {
         Some((Status::Ok, _)) => {
-            pam.set_flag(GRANTED);
+            let password = current_password(&name, &stored);
+            if password.is_none() {
+                pam.set_flag(GRANTED);
+            }
             pam.log(libc::LOG_NOTICE, c"PIN accepted");
             if before < ATTEMPTS {
                 pam.error(say(
@@ -107,7 +121,19 @@ fn authenticate(pam: &Pam, socket: PathBuf) -> c_int {
                     c"Bundan önce yanlış PIN denendi. Sen değilsen şifreni ve PIN'ini değiştir.",
                 ));
             }
-            ffi::PAM_SUCCESS
+            let Some(password) = password else {
+                if !stored.is_empty() {
+                    pam.log(libc::LOG_WARNING, c"stored password is out of date");
+                    pam.error(say(
+                        c"Your password has changed, so the keyring stays locked. Store it again with: linux-pin-tpm-setup enable keyring",
+                        c"Şifren değişmiş, bu yüzden anahtarlık kilitli kaldı. Yeniden sakla: linux-pin-tpm-setup enable keyring",
+                    ));
+                }
+                return ffi::PAM_SUCCESS;
+            };
+            // The next modules check it and use it.
+            pam.set_password(password);
+            ffi::PAM_IGNORE
         }
         Some((Status::WrongPin, left)) => {
             pam.log(libc::LOG_NOTICE, c"wrong PIN");
@@ -161,8 +187,9 @@ fn password_locked(name: &CStr) -> bool {
 }
 
 /// A PIN is short, so it only counts for the account's owner at this machine.
-fn may_use_pin(pam: &Pam, name: &CStr, uid: u32) -> bool {
+fn may_use_pin(pam: &Pam, name: &CStr, uid: u32, args: &[&CStr]) -> bool {
     let caller = unsafe { libc::getuid() };
+    let login = caller == 0 && args.contains(&c"login");
     // `su alice` or `sudo` by bob must not reach alice's PIN. Programs that run
     // as root have to say who is asking; sudo does. polkit names the user whose
     // password it wants instead, whoever asked, so there we look for ourselves.
@@ -176,11 +203,11 @@ fn may_use_pin(pam: &Pam, name: &CStr, uid: u32) -> bool {
     uid != 0
         && match asking {
             Some(asking) => asking.as_c_str() == name && (caller == 0 || caller == uid),
-            None => caller == uid,
+            None => login || caller == uid,
         }
         && pam.item(ffi::PAM_RHOST).is_none_or(|h| h.is_empty())
         && !password_locked(name)
-        && session::is_local(uid, None)
+        && (login || session::is_local(uid, None))
 }
 
 fn ask(socket: &Path, op: Op, uid: u32, pin: Option<Pin>, seconds: u64) -> Option<(Status, u8)> {
@@ -189,7 +216,27 @@ fn ask(socket: &Path, op: Op, uid: u32, pin: Option<Pin>, seconds: u64) -> Optio
     Some((reply.status, reply.attempts_left))
 }
 
-fn socket(args: Vec<&CStr>) -> PathBuf {
+/// Like [`ask`] with `Op::Login`; the second part is what was stored, if anything.
+fn ask_login(socket: &Path, uid: u32, pin: Pin) -> (Option<(Status, u8)>, Zeroizing<Vec<u8>>) {
+    let req = Request { op: Op::Login, uid, pin: Some(pin), new_pin: None };
+    // Longer than for the PIN alone: the TPM has twice as much to do.
+    match client::call_with_data(socket, &req, &[], Duration::from_secs(10)) {
+        Ok((reply, data)) => (Some((reply.status, reply.attempts_left)), Zeroizing::new(data)),
+        Err(_) => (None, Zeroizing::new(Vec::new())),
+    }
+}
+
+/// The stored password, unless the account has another one by now. A wrong one
+/// would make the login fail in spite of the right PIN.
+fn current_password<'a>(name: &CStr, stored: &'a [u8]) -> Option<&'a CStr> {
+    let (tag, password) = stored.split_first_chunk::<{ shadow::TAG_LEN }>()?;
+    if shadow::password_tag(name)? != *tag {
+        return None;
+    }
+    CStr::from_bytes_with_nul(password).ok().filter(|p| !p.is_empty())
+}
+
+fn socket(args: &[&CStr]) -> PathBuf {
     args.iter()
         .find_map(|a| a.to_str().ok()?.strip_prefix("socket="))
         .unwrap_or(client::DEFAULT_SOCKET)

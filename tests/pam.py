@@ -98,6 +98,13 @@ for name in ("pin-test", "polkit-1"):
     write(f"/etc/pam.d/{name}", f"-auth sufficient {T}/module.so socket={SOCKET}\n"
           "auth required pam_unix.so try_first_pass\naccount required pam_permit.so\n")
 
+# The login screen: before anyone has a session. In the second file the PIN alone is not
+# enough: pam_unix must get the stored password from the module.
+write("/etc/pam.d/test-login", f"-auth sufficient {T}/module.so login socket={SOCKET}\n"
+      "auth required pam_unix.so try_first_pass\naccount required pam_permit.so\n")
+write("/etc/pam.d/test-handed-on", f"auth [success=die default=ignore] {T}/module.so login socket={SOCKET}\n"
+      "auth required pam_unix.so use_first_pass\naccount required pam_permit.so\n")
+
 # The loopback device of the new network.
 with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
     fcntl.ioctl(s, 0x8914, struct.pack("16sh14x", b"lo", 1))  # SIOCSIFFLAGS, IFF_UP
@@ -268,6 +275,34 @@ session()
 account("!" + HASH)
 check("a locked account", [PIN], False, never=[OFFER])
 account(HASH)
+
+os.unlink(f"/run/systemd/users/{UID}")
+LOGIN = {"service": "test-login", "ruser": None}
+check("the login screen: the PIN", [PIN], True, says=[OFFER], **LOGIN)
+check("the login screen: a wrong PIN, then the password", ["111222", PASSWORD], True, says=["Wrong PIN."], **LOGIN)
+check("the login screen: the password", [PASSWORD], True, says=[OFFER], **LOGIN)
+check("the login screen, from another computer", [PIN], False, never=[OFFER], rhost="192.0.2.1", **LOGIN)
+check("the login option does not help a user's own program", [PIN], False, never=[OFFER], as_user=True,
+      service="test-login")
+# This file refuses the PIN itself, so it shows whether the password was handed on.
+HANDED = {"service": "test-handed-on", "ruser": None}
+check("no stored password: none is handed on", [PIN], False, says=[OFFER], **HANDED)
+if control("store-password", "--stdin", answer="wrong\n").returncode == 0:
+    sys.exit("a wrong password was stored")
+done = control("store-password", "--stdin", answer=f"{PASSWORD}\n")
+if done.returncode:
+    sys.exit(f"password not stored: {done.stdout}{done.stderr}")
+check("the PIN hands on the stored password, and pam_unix agrees", [PIN], True, says=[OFFER], **HANDED)
+check("the login screen with a stored password", [PIN], True, **LOGIN)
+check("a wrong PIN hands on nothing", ["111222"], False, says=["Wrong PIN."], **HANDED)
+check("sudo does not get it", [PIN], False, never=[OFFER], ruser=None)
+account(crypt(b"another one", b"$6$pinguin").decode())
+check("the password has changed: the PIN still works", [PIN], True, says=["Your password has changed"], **LOGIN)
+check("the password has changed: the old one is not handed on", [PIN], False, **HANDED)
+account(HASH)
+control("forget-password")
+check("forgotten: none is handed on", [PIN], False, never=["has changed"], **HANDED)
+session()
 
 running.send_signal(signal.SIGTERM)
 running.wait()

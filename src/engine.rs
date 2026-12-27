@@ -1,5 +1,5 @@
 use crate::{
-    Error, KeyBlob, Passkey, Pin, Result,
+    Error, KeyBlob, Passkey, Pin, Result, SealedSecret,
     blob::Kdf,
     pinkdf::{self, Params},
 };
@@ -12,8 +12,8 @@ use tss_esapi::{
     constants::{
         CapabilityType, PropertyTag, SessionType,
         tss::{
-            TPM2_ALG_NULL, TPM2_ALG_SHA256, TPM2_CC_PolicySecret, TPM2_CC_Sign, TPM2_RH_NULL,
-            TPM2_ST_HASHCHECK,
+            TPM2_ALG_NULL, TPM2_ALG_SHA256, TPM2_CC_PolicySecret, TPM2_CC_Sign, TPM2_CC_Unseal,
+            TPM2_RH_NULL, TPM2_ST_HASHCHECK,
         },
     },
     handles::{KeyHandle, ObjectHandle, SessionHandle},
@@ -24,14 +24,15 @@ use tss_esapi::{
         session_handles::PolicySession,
     },
     structures::{
-        Auth, CapabilityData, Digest, EccPoint, EccScheme, HashScheme, Private, Public,
-        PublicBuilder, PublicEccParametersBuilder, Signature, SignatureScheme, SymmetricDefinition,
-        SymmetricDefinitionObject,
+        Auth, CapabilityData, Digest, EccPoint, EccScheme, HashScheme, KeyedHashScheme, Private,
+        Public, PublicBuilder, PublicEccParametersBuilder, PublicKeyedHashParameters,
+        SensitiveData, Signature, SignatureScheme, SymmetricDefinition, SymmetricDefinitionObject,
     },
     traits::{Marshall, UnMarshall},
     tss2_esys::TPMT_TK_HASHCHECK,
     utils::create_unrestricted_signing_ecc_public,
 };
+use zeroize::Zeroizing;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct LockoutStatus {
@@ -196,22 +197,8 @@ impl Engine {
 
         let signature = self.with_parent(Some(&pin_key.parent), |ctx, parent, _| {
             with_policy_session(ctx, |ctx, policy| {
-                let key = ctx.load(parent, pin_private, pin_public)?;
-                let result = ctx.tr_set_auth(key.into(), auth).and_then(|()| {
-                    ctx.policy_secret(
-                        policy,
-                        ObjectHandle::from(key).into(),
-                        Default::default(),
-                        Digest::try_from(&signing(&passkey.public, approved)[..])?,
-                        Default::default(),
-                        None,
-                    )
-                });
-                // At once: some TPMs have room for three keys only.
-                let flushed = ctx.flush_context(key.into());
-                result?;
-                flushed?;
-
+                let approved = Digest::try_from(&signing(&passkey.public, approved)[..])?;
+                satisfy_with_pin(ctx, policy, parent, (pin_public, pin_private), auth, approved)?;
                 let key = ctx.load(parent, private, public)?;
                 let result = ctx.execute_with_session(Some(policy.into()), |ctx| {
                     sign(ctx, key, Auth::default(), digest)
@@ -230,6 +217,70 @@ impl Engine {
         };
         join_numbers(signature.signature_r().value(), signature.signature_s().value())
             .ok_or(Error::WrongTpm)
+    }
+
+    /// Encrypts `secret` so that the TPM gives it back only for the PIN of
+    /// `pin_key`. At most 128 bytes, a limit of the TPM.
+    pub fn seal(&mut self, pin_key: &KeyBlob, secret: &[u8]) -> Result<SealedSecret> {
+        let policy = pin_policy(&pin_key.public);
+        let secret = SensitiveData::try_from(secret)?;
+        // The session of `with_parent` encrypts the secret on its way to the TPM.
+        self.with_parent(Some(&pin_key.parent), |ctx, parent, _| {
+            let sealed =
+                ctx.create(parent, secret_template(&policy)?, None, Some(secret), None, None)?;
+            Ok(SealedSecret {
+                public: sealed.out_public.marshall()?,
+                private: sealed.out_private.value().to_vec(),
+            })
+        })
+    }
+
+    /// Decrypts what [`Engine::seal`] made. The TPM itself insists on the PIN.
+    pub fn unseal(
+        &mut self,
+        uid: u32,
+        pin_key: &KeyBlob,
+        pin: &Pin,
+        sealed: &SealedSecret,
+    ) -> Result<Zeroizing<Vec<u8>>> {
+        let public = Public::unmarshall(&sealed.public).map_err(|_| Error::BadKeyFile)?;
+        let private =
+            Private::try_from(sealed.private.as_slice()).map_err(|_| Error::BadKeyFile)?;
+        let (pin_public, pin_private) = pin_key.key()?;
+        let auth = auth(uid, pin, &pin_key.kdf)?;
+        self.with_parent(Some(&pin_key.parent), |ctx, parent, _| {
+            with_policy_session(ctx, |ctx, policy| {
+                satisfy_with_pin(
+                    ctx,
+                    policy,
+                    parent,
+                    (pin_public, pin_private),
+                    auth,
+                    unsealing(&sealed.public)?,
+                )?;
+                let object = ctx.load(parent, private, public)?;
+                let result = unseal_encrypted(ctx, policy, object);
+                let flushed = ctx.flush_context(object.into());
+                let secret = result?;
+                flushed?;
+                Ok(secret)
+            })
+        })
+    }
+
+    /// For the tests: tries to read the secret the way a thief would.
+    #[doc(hidden)]
+    pub fn unseal_without_pin(&mut self, pin_key: &KeyBlob, sealed: &SealedSecret) -> Result<()> {
+        let public = Public::unmarshall(&sealed.public)?;
+        let private = Private::try_from(sealed.private.as_slice())?;
+        self.with_parent(Some(&pin_key.parent), |ctx, parent, _| {
+            let object = ctx.load(parent, private, public)?;
+            let plain = ctx.unseal(object.into()).map_err(Error::from);
+            let policy =
+                with_policy_session(ctx, |ctx, policy| unseal_encrypted(ctx, policy, object));
+            ctx.flush_context(object.into())?;
+            plain.map(|_| ()).or(policy.map(|_| ()))
+        })
     }
 
     /// For the tests: tries to use the key the way a thief would.
@@ -385,6 +436,59 @@ fn with_policy_session<T>(
     Ok(value)
 }
 
+/// Proves the PIN to `policy`, for the one command that `approved` names. The current
+/// session keeps the PIN off the TPM bus.
+fn satisfy_with_pin(
+    ctx: &mut Context,
+    policy: PolicySession,
+    parent: KeyHandle,
+    (public, private): (Public, Private),
+    auth: Auth,
+    approved: Digest,
+) -> Result<()> {
+    let key = ctx.load(parent, private, public)?;
+    let result = ctx.tr_set_auth(key.into(), auth).and_then(|()| {
+        ctx.policy_secret(
+            policy,
+            ObjectHandle::from(key).into(),
+            Default::default(),
+            approved,
+            Default::default(),
+            None,
+        )
+    });
+    // At once: some TPMs have room for three keys only.
+    let flushed = ctx.flush_context(key.into());
+    result?;
+    flushed?;
+    Ok(())
+}
+
+/// The policy session authorizes; the salted one encrypts the answer, so that
+/// the secret does not cross the TPM bus in clear text.
+fn unseal_encrypted(
+    ctx: &mut Context,
+    policy: PolicySession,
+    object: KeyHandle,
+) -> Result<Zeroizing<Vec<u8>>> {
+    let (Some(salted), ..) = ctx.sessions() else {
+        return Err(Error::Io(std::io::Error::other("no session to encrypt the answer")));
+    };
+    // Unseal has no parameter that could be encrypted, and the TPM objects if asked.
+    let (attributes, mask) =
+        SessionAttributesBuilder::new().with_decrypt(false).with_encrypt(true).build();
+    ctx.tr_sess_set_attributes(salted, attributes, mask)?;
+    let result = ctx.execute_with_sessions((Some(policy.into()), Some(salted), None), |ctx| {
+        ctx.unseal(object.into())
+    });
+    let (attributes, mask) =
+        SessionAttributesBuilder::new().with_decrypt(true).with_encrypt(false).build();
+    let restored = ctx.tr_sess_set_attributes(salted, attributes, mask);
+    let secret = Zeroizing::new(result?.value().to_vec());
+    restored?;
+    Ok(secret)
+}
+
 /// "Whoever knows the auth value of this key": the digest that the TPM arrives
 /// at after TPM2_PolicySecret with it. The key keeps its name when the PIN
 /// changes, and loses it for good when root sets a new PIN.
@@ -418,6 +522,17 @@ fn signing(public: &[u8], digest: &[u8; 32]) -> [u8; 32] {
         .into()
 }
 
+/// The same for TPM2_Unseal, which has no parameters. It does not say that the answer
+/// must be encrypted: someone who changes what crosses the bus could leave that out.
+fn unsealing(public: &[u8]) -> Result<Digest> {
+    let command = Sha256::new()
+        .chain_update(TPM2_CC_Unseal.to_be_bytes())
+        .chain_update(TPM2_ALG_SHA256.to_be_bytes())
+        .chain_update(Sha256::digest(public))
+        .finalize();
+    Ok(Digest::try_from(&command[..])?)
+}
+
 /// Has no auth value of its own; the policy is the only way to use it.
 fn passkey_template(policy: &[u8]) -> Result<Public> {
     let attributes = ObjectAttributesBuilder::new()
@@ -439,6 +554,24 @@ fn passkey_template(policy: &[u8]) -> Result<Public> {
                 .build()?,
         )
         .with_ecc_unique_identifier(EccPoint::default())
+        .build()?)
+}
+
+/// Like [`passkey_template`], but holds data instead of a key.
+fn secret_template(policy: &[u8]) -> Result<Public> {
+    let attributes = ObjectAttributesBuilder::new()
+        .with_fixed_tpm(true)
+        .with_fixed_parent(true)
+        .with_user_with_auth(false)
+        .with_admin_with_policy(true)
+        .build()?;
+    Ok(PublicBuilder::new()
+        .with_public_algorithm(PublicAlgorithm::KeyedHash)
+        .with_name_hashing_algorithm(HashingAlgorithm::Sha256)
+        .with_object_attributes(attributes)
+        .with_auth_policy(Digest::try_from(policy)?)
+        .with_keyed_hash_parameters(PublicKeyedHashParameters::new(KeyedHashScheme::Null))
+        .with_keyed_hash_unique_identifier(Digest::default())
         .build()?)
 }
 

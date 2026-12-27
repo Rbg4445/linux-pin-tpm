@@ -68,7 +68,8 @@ All 51 pictures: [gallery](docs/gallery.md)
 - The TPM's own attempt counter is shared with LUKS and BitLocker PINs, so the
   daemon never uses the last quarter of its attempts.
 - The PAM module only offers the PIN to users with an open session at the machine.
-  SSH, `su` and the first login ask for the password.
+  SSH and `su` ask for the password, and so does the login screen unless you turn the
+  PIN on for GDM.
 - You can type the password instead of the PIN, or leave it empty to go on to the
   password.
 - Clients give up after 5 seconds without an answer. A daemon that hangs stops
@@ -92,6 +93,8 @@ You need a TPM 2.0, systemd and Rust 1.85. Download the repository, then run in 
     ./setup.sh install       # builds, installs, helps you set a PIN, turns it on for the KDE lock screen
     ./setup.sh enable sudo   # for sudo too, if you like
     ./setup.sh enable admin  # and for the desktop's administrator windows (polkit)
+    ./setup.sh enable gdm    # and at the GNOME login screen, also when it starts Plasma
+    ./setup.sh enable keyring # there, open GNOME Keyring and KWallet too
     ./setup.sh status
     ./setup.sh report        # what to paste into a bug report
     ./setup.sh uninstall     # undoes everything
@@ -133,6 +136,13 @@ working everywhere.
 and nothing else. The PAM module is not even installed (the packages below bring it, but turned off), so logging in to the
 computer, `sudo` and the lock screen stay exactly as they are. This also needs Qt 6
 and a C++ compiler. To update later, run the same command.
+
+**The login screen and the keyring.** After a login with the PIN, GNOME Keyring stays
+locked until an application asks for its password, because only the password opens it.
+`enable keyring` changes that: it stores your login password, encrypted by the TPM, which
+gives it back only for the PIN. Read the [risks](SECURITY.md) first. KWallet opens only if
+its password is your login password. After changing your password, or when `root` sets a
+new PIN, run it again.
 
 ### Distributions
 

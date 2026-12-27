@@ -7,5 +7,6 @@ rust-version.workspace = true
 license.workspace = true
 
 [dependencies]
+libc = "0.2"
 rustix = { version = "1", features = ["net"] }
 zeroize = "1"

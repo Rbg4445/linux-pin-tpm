@@ -478,3 +478,70 @@ fn a_new_request_right_after_an_answer_is_not_refused() {
         }
     });
 }
+
+#[test]
+fn only_root_gets_the_stored_password_and_only_with_the_pin() {
+    let (_tpm, mut s) = start(32);
+    let store = request(Op::StorePassword, ALICE, None, None);
+    let login = |p| request(Op::Login, ALICE, Some(p), None);
+    let status =
+        |s: &mut Service| s.handle(ALICE, &request(Op::PasswordStatus, ALICE, None, None)).status;
+    assert_eq!(s.handle_with_data(0, &store, b"secret").0.status, Status::NotEnrolled);
+    enroll(&mut s, ALICE, "493817");
+
+    // Without a stored password, it only checks the PIN.
+    let (reply, data) = s.handle_with_data(0, &login("493817"), &[]);
+    assert_eq!((reply.status, data.len()), (Status::Ok, 0));
+
+    for caller in [ALICE, BOB] {
+        assert_eq!(s.handle_with_data(caller, &store, b"secret").0.status, Status::Denied);
+    }
+    assert_eq!(s.handle_with_data(0, &store, b"").0.status, Status::Invalid);
+    assert_eq!(s.handle_with_data(0, &store, &[1; 129]).0.status, Status::Invalid);
+    assert_eq!(status(&mut s), Status::NotEnrolled);
+    assert_eq!(s.handle_with_data(0, &store, b"secret").0.status, Status::Ok);
+    assert_eq!(status(&mut s), Status::Ok);
+
+    for caller in [ALICE, BOB] {
+        let (reply, data) = s.handle_with_data(caller, &login("493817"), &[]);
+        assert_eq!((reply.status, data.len()), (Status::Denied, 0));
+    }
+    let (reply, data) = s.handle_with_data(0, &login("716093"), &[]);
+    assert_eq!((reply.status, reply.attempts_left, data.len()), (Status::WrongPin, 4, 0));
+    let (reply, data) = s.handle_with_data(0, &login("493817"), &[]);
+    assert_eq!((reply.status, &data[..]), (Status::Ok, &b"secret"[..]));
+
+    // The user changes the PIN: kept. Root sets one: gone.
+    let change = request(Op::SetPin, ALICE, Some("493817"), Some("580264"));
+    assert_eq!(s.handle(ALICE, &change).status, Status::Ok);
+    assert_eq!(&s.handle_with_data(0, &login("580264"), &[]).1[..], b"secret");
+    enroll(&mut s, ALICE, "493817");
+    assert_eq!(status(&mut s), Status::NotEnrolled);
+
+    let forget = request(Op::ForgetPassword, ALICE, None, None);
+    assert_eq!(s.handle_with_data(0, &store, b"secret").0.status, Status::Ok);
+    assert_eq!(s.handle(ALICE, &forget).status, Status::Denied);
+    assert_eq!(s.handle(0, &forget).status, Status::Ok);
+    assert_eq!(s.handle_with_data(0, &login("493817"), &[]).1.len(), 0);
+
+    // A damaged file must not stop the right PIN.
+    fs::write(state(&_tpm).join(format!("{ALICE}.password")), b"LPS1junk").unwrap();
+    let (reply, data) = s.handle_with_data(0, &login("493817"), &[]);
+    assert_eq!((reply.status, data.len()), (Status::Ok, 0));
+}
+
+#[test]
+fn a_user_cannot_fetch_the_password_through_the_socket() {
+    let me = my_uid();
+    let (tpm, mut s) = start(32);
+    enroll(&mut s, me, "493817");
+    let store = request(Op::StorePassword, me, None, None);
+    assert_eq!(s.handle_with_data(0, &store, b"secret").0.status, Status::Ok);
+    let daemon = Daemon::start(&tpm);
+    let login = request(Op::Login, me, Some("493817"), None);
+    for (req, data) in [(&login, &b""[..]), (&store, b"other")] {
+        let (reply, data) =
+            client::call_with_data(&daemon.socket, req, data, Duration::from_secs(4)).unwrap();
+        assert_eq!((reply.status, data.len()), (Status::Denied, 0));
+    }
+}

@@ -210,3 +210,34 @@ fn the_tpm_itself_refuses_a_passkey_without_the_pin() {
     let refused = engine.sign_with_passkey_but_no_pin(&blob, &passkey);
     assert!(matches!(refused, Err(Error::Tpm(_))), "{refused:?}");
 }
+
+#[test]
+fn a_sealed_password_needs_the_pin_and_dies_with_it() {
+    let tpm = Swtpm::start();
+    let mut engine = tpm.engine();
+    let key = engine.enroll(1000, &pin("493817"), None).unwrap();
+    let secret = [&b"correct horse"[..], &[0]].concat();
+    let sealed = engine.seal(&key, &secret).unwrap();
+    // Twice: the sessions must be left in order.
+    for _ in 0..2 {
+        assert_eq!(*engine.unseal(1000, &key, &pin("493817"), &sealed).unwrap(), secret);
+    }
+    assert!(!sealed.to_bytes().windows(7).any(|w| w == b"correct"));
+    assert!(engine.unseal_without_pin(&key, &sealed).is_err());
+    assert!(matches!(engine.unseal(1000, &key, &pin("716093"), &sealed), Err(Error::WrongPin)));
+    // It is the user's PIN, stretched for that user only.
+    assert!(engine.unseal(1001, &key, &pin("493817"), &sealed).is_err());
+
+    // Changing the PIN keeps it, a new PIN key does not.
+    let changed = engine.change_pin(1000, &key, &pin("493817"), &pin("580264")).unwrap();
+    assert_eq!(*engine.unseal(1000, &changed, &pin("580264"), &sealed).unwrap(), secret);
+    let other = engine.enroll(1000, &pin("580264"), Some(&changed)).unwrap();
+    assert!(engine.unseal(1000, &other, &pin("580264"), &sealed).is_err());
+    assert!(engine.verify(1000, &other, &pin("580264")).is_ok());
+
+    // The most a TPM takes, and one more.
+    let longest = [7; 128];
+    let sealed = engine.seal(&other, &longest).unwrap();
+    assert_eq!(*engine.unseal(1000, &other, &pin("580264"), &sealed).unwrap(), longest);
+    assert!(engine.seal(&other, &[7; 129]).is_err());
+}

@@ -1,16 +1,20 @@
-use linux_pin_tpm::{Op, Pin, Reply, Request, Status, client, settings::Settings, turkish};
+use linux_pin_tpm::{Op, Pin, Reply, Request, Status, client, settings::Settings, shadow, turkish};
 use rustix::process::{DumpableBehavior, set_dumpable_behavior};
 use std::{
     env,
     error::Error,
-    io,
+    ffi::{CStr, CString, OsStr},
+    io::{self, Write},
+    os::unix::ffi::OsStrExt,
+    path::Path,
     process::{Command, ExitCode, Stdio},
     thread::sleep,
     time::Duration,
 };
+use zeroize::Zeroizing;
 
 const USAGE: &str = "\
-usage: linux-pin-tpm <set-pin|verify|status|reset|remove> [--uid UID] [--stdin] [--socket PATH]
+usage: linux-pin-tpm <set-pin|verify|status|reset|remove|store-password|forget-password> [--uid UID] [--stdin] [--socket PATH]
        linux-pin-tpm welcome | settings | watch
        linux-pin-tpm --version
 
@@ -19,6 +23,9 @@ usage: linux-pin-tpm <set-pin|verify|status|reset|remove> [--uid UID] [--stdin] 
   status   show whether a PIN is set and how many attempts are left
   reset    allow attempts again after too many wrong PINs (root)
   remove   delete the PIN (root)
+  store-password   keep the login password, encrypted by the TPM, so that the PIN can
+                   open the keyring at the login screen (root)
+  forget-password  delete it again (root)
   welcome  open a window that guides to the first PIN
   settings open a window to see and change the PIN
   watch    show a message on the desktop after wrong PINs; runs in the background
@@ -29,7 +36,7 @@ usage: linux-pin-tpm <set-pin|verify|status|reset|remove> [--uid UID] [--stdin] 
 exit codes: 0 ok, 1 wrong PIN, 2 blocked or locked, 3 anything else, 4 no PIN";
 
 const KULLANIM: &str = "\
-kullanım: linux-pin-tpm <set-pin|verify|status|reset|remove> [--uid UID] [--stdin] [--socket YOL]
+kullanım: linux-pin-tpm <set-pin|verify|status|reset|remove|store-password|forget-password> [--uid UID] [--stdin] [--socket YOL]
           linux-pin-tpm welcome | settings | watch
           linux-pin-tpm --version
 
@@ -38,6 +45,9 @@ kullanım: linux-pin-tpm <set-pin|verify|status|reset|remove> [--uid UID] [--std
   status   PIN var mı, kaç deneme hakkı kaldı göster
   reset    çok fazla yanlış PIN'den sonra denemelere yeniden izin ver (root)
   remove   PIN'i sil (root)
+  store-password   giriş ekranında PIN anahtarlığı da açsın diye giriş şifresini TPM
+                   ile şifreleyip sakla (root)
+  forget-password  onu sil (root)
   welcome  ilk PIN için rehber penceresini aç
   settings PIN'i görmek ve değiştirmek için pencere aç
   watch    yanlış PIN'lerden sonra masaüstünde haber ver; arka planda çalışır
@@ -77,6 +87,8 @@ fn main() -> ExitCode {
             "status" if op.is_none() => op.replace(Op::Status).is_none(),
             "reset" if op.is_none() => op.replace(Op::Reset).is_none(),
             "remove" if op.is_none() => op.replace(Op::Remove).is_none(),
+            "store-password" if op.is_none() => op.replace(Op::StorePassword).is_none(),
+            "forget-password" if op.is_none() => op.replace(Op::ForgetPassword).is_none(),
             "--stdin" => {
                 stdin = true;
                 true
@@ -95,7 +107,24 @@ fn main() -> ExitCode {
         return ExitCode::from(3);
     };
     match run(op, uid, caller == 0, stdin, &socket) {
-        Ok(reply) => report(op, reply),
+        Ok(reply) => {
+            let code = report(op, reply);
+            let req = Request { op: Op::PasswordStatus, uid, pin: None, new_pin: None };
+            if op == Op::Status
+                && reply.status == Status::Ok
+                && client::call(socket.as_ref(), &req, Duration::from_secs(5))
+                    .is_ok_and(|r| r.status == Status::Ok)
+            {
+                println!(
+                    "{}",
+                    say(
+                        "the login password is stored, to open the keyring with the PIN",
+                        "giriş şifresi saklanıyor; PIN anahtarlığı da açar",
+                    )
+                );
+            }
+            code
+        }
         Err(e) => {
             eprintln!("{}: {e}", say("error", "hata"));
             ExitCode::from(3)
@@ -107,6 +136,21 @@ fn run(op: Op, uid: u32, root: bool, stdin: bool, socket: &str) -> Result<Reply,
     // Other programs of the same user must not read the PIN from our memory.
     set_dumpable_behavior(DumpableBehavior::NotDumpable)?;
     let mut req = Request { op, uid, pin: None, new_pin: None };
+    if op == Op::StorePassword {
+        if !root {
+            return Err(say("not allowed; run as root", "izin yok; root olarak çalıştır").into());
+        }
+        let secret = read_password(uid, stdin)?;
+        return client::call_with_data(socket.as_ref(), &req, &secret, Duration::from_secs(30))
+            .map(|(reply, _)| reply)
+            .map_err(|e| {
+                format!(
+                    "{} ({socket}): {e}",
+                    say("cannot reach the daemon", "servise ulaşılamıyor")
+                )
+                .into()
+            });
+    }
     if op == Op::Verify || (op == Op::SetPin && !root) {
         req.pin = Some(read_pin("PIN: ", stdin)?);
     }
@@ -209,6 +253,67 @@ fn pin(raw: String) -> Result<Pin, Box<dyn Error>> {
     })
 }
 
+/// The account's password, checked, in the form the PAM module expects.
+fn read_password(uid: u32, stdin: bool) -> Result<Zeroizing<Vec<u8>>, Box<dyn Error>> {
+    let entry = unsafe { libc::getpwuid(uid) };
+    if entry.is_null() {
+        return Err(format!("{} {uid}", say("there is no user", "böyle bir kullanıcı yok:")).into());
+    }
+    let name: CString = unsafe { CStr::from_ptr((*entry).pw_name) }.to_owned();
+    let tag = shadow::password_tag(&name)
+        .ok_or(say("this account has no local password", "bu hesabın yerel şifresi yok"))?;
+    let password = Zeroizing::new(if stdin {
+        let mut line = String::with_capacity(256);
+        io::stdin().read_line(&mut line)?;
+        line.truncate(line.trim_end_matches(['\n', '\r']).len());
+        line
+    } else {
+        rpassword::prompt_password(format!(
+            "{} {}: ",
+            say("Login password of", "Giriş şifresi,"),
+            name.to_string_lossy()
+        ))?
+    });
+    if password.is_empty() || password.contains('\0') {
+        return Err(say("that is not a password", "bu bir şifre değil").into());
+    }
+    // With the nul at the end, for the module and for the program that checks it.
+    let mut secret = Zeroizing::new(Vec::with_capacity(tag.len() + password.len() + 1));
+    secret.extend_from_slice(&tag);
+    secret.extend_from_slice(password.as_bytes());
+    secret.push(0);
+    if secret.len() > 128 {
+        return Err(say(
+            "the password is too long for the TPM; the limit is 111 bytes",
+            "şifre TPM için çok uzun; en fazla 111 bayt",
+        )
+        .into());
+    }
+    if !is_right(&name, &secret[tag.len()..])? {
+        return Err(say("wrong password", "şifre yanlış").into());
+    }
+    Ok(secret)
+}
+
+/// Asks the helper of `pam_unix`, which every system with it has.
+fn is_right(name: &CStr, password: &[u8]) -> Result<bool, Box<dyn Error>> {
+    let helper = ["/usr/sbin/unix_chkpwd", "/usr/bin/unix_chkpwd", "/sbin/unix_chkpwd"]
+        .into_iter()
+        .find(|p| Path::new(p).exists())
+        .ok_or(say(
+            "cannot check the password: unix_chkpwd is missing",
+            "şifre denetlenemiyor: unix_chkpwd yok",
+        ))?;
+    let mut child = Command::new(helper)
+        .arg(OsStr::from_bytes(name.to_bytes()))
+        .arg("nonull")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::null())
+        .spawn()?;
+    child.stdin.take().expect("it is piped").write_all(password)?;
+    Ok(child.wait()?.success())
+}
+
 fn choose_pin() -> Result<Pin, Box<dyn Error>> {
     let pin = read_pin(say("New PIN: ", "Yeni PIN: "), false)?;
     if !pin.matches(&read_pin(say("Repeat new PIN: ", "Yeni PIN, tekrar: "), false)?) {
@@ -236,7 +341,16 @@ fn report(op: Op, reply: Reply) -> ExitCode {
         }),
         (Status::Ok, Op::Reset) => (0, say("failed attempts cleared", "yanlış denemeler sıfırlandı").into()),
         (Status::Ok, Op::Remove) => (0, say("PIN removed", "PIN silindi").into()),
-        (Status::Ok, Op::PasskeyCreate | Op::PasskeySign | Op::WrongPins) => unreachable!("never sent from here"),
+        (Status::Ok, Op::StorePassword) => {
+            (0, say("login password stored", "giriş şifresi saklandı").into())
+        }
+        (Status::Ok, Op::ForgetPassword) => {
+            (0, say("login password forgotten", "giriş şifresi silindi").into())
+        }
+        (
+            Status::Ok,
+            Op::PasskeyCreate | Op::PasskeySign | Op::WrongPins | Op::Login | Op::PasswordStatus,
+        ) => unreachable!("never reported from here"),
         (Status::WrongPin, _) => (1, if turkish() {
             format!("PIN yanlış, {left} deneme hakkın kaldı")
         } else {

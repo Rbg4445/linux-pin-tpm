@@ -74,8 +74,9 @@
 - **Diski şifresiz bir bilgisayarın çalınması.** Hırsız bilgisayarı başka bir sistemle
   açıp PIN'leri doğrudan TPM'de deneyebilir; servis ve 5 deneme sınırı orada yoktur.
   TPM'in kilit şifresi boşsa, ki genellikle öyledir, TPM'in kendi sınırı da durdurmaz:
-  `root` olan herkes sayacı sıfırlayabilir. 6 haneli bir PIN böyle bulunabilir ve
-  passkey'ler ile SSH anahtarları o bilgisayarda kullanılabilir. Diski şifreleyin.
+  `root` olan herkes sayacı sıfırlayabilir. 6 haneli bir PIN böyle bulunabilir (4 haneli
+  olan 100 kat daha hızlı) ve passkey'ler ile SSH anahtarları o bilgisayarda
+  kullanılabilir. Diski şifreleyin.
   Şifrelemiyorsanız rastgele 12 hane kullanın ve bilgisayar kaybolursa passkey'leri
   sitelerden kaldırın. Bilgisayar olmadan yalnızca disk PIN'i ele vermez, sadece hangi
   sitelerde passkey olduğunu gösterir.

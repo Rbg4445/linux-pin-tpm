@@ -79,9 +79,9 @@ in this repository's Security tab.
   on it and try PINs on the TPM directly, past the daemon and its 5 attempts. The
   TPM's own limit does not stop that if its lockout password is empty, as it usually
   is: then anyone who is `root` can set the counter back. A PIN of 6 digits can then be
-  found, and with it the passkeys and SSH keys can be used on that computer. Encrypt
-  the disk; without that, use 12 random digits and remove the passkeys from the
-  websites if the computer is lost. The disk alone, without the computer, does not
+  found, one of 4 digits 100 times faster, and with it the passkeys and SSH keys can
+  be used on that computer. Encrypt the disk; without that, use 12 random digits and
+  remove the passkeys from the websites if the computer is lost. The disk alone, without the computer, does not
   give away the PIN, only which websites have a passkey.
   The PIN's key is not tied to the boot measurements (PCRs), so the TPM does not
   notice a changed system.

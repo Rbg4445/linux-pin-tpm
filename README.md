@@ -234,7 +234,7 @@ By hand:
 ## Known limits
 
 - `root` can change or remove any PIN and lift any block.
-- A password of 6 to 12 digits is taken for a PIN; leave the PIN empty first.
+- A password of 4 to 12 digits is taken for a PIN; leave the PIN empty first.
 - `swtpm` allows only 3 attempts by default, so the daemon stops after 2.
 - Only KDE Plasma has a PIN box of its own; GNOME asks in its password field. The box adds to Plasma's lock screen
   without copying or changing KDE's files; if the box breaks, Plasma's normal

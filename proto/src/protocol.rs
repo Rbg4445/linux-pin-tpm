@@ -232,7 +232,7 @@ mod tests {
         let good = encoded(Request { op: Op::Verify, uid: 1, pin: pin("123456"), new_pin: None });
         assert!(Request::decode(&good).is_some());
         for (index, value) in
-            [(0, 1), (1, 0), (1, 9), (6, 5), (6, 13), (6, 255), (7, b'x'), (7, 0xff), (19, 1)]
+            [(0, 1), (1, 0), (1, 9), (6, 3), (6, 13), (6, 255), (7, b'x'), (7, 0xff), (19, 1)]
         {
             let mut bad = good;
             bad[index] = value;
@@ -260,7 +260,7 @@ mod tests {
             if let Some(req) = Request::decode(&data) {
                 accepted += 1;
                 for pin in [req.pin, req.new_pin].into_iter().flatten() {
-                    assert!((6..=12).contains(&pin.as_bytes().len()));
+                    assert!((4..=12).contains(&pin.as_bytes().len()));
                     assert!(pin.as_bytes().iter().all(u8::is_ascii_digit));
                 }
             }

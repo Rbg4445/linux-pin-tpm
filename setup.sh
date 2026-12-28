@@ -442,8 +442,8 @@ do_install() {
         say "a window will help you to choose your PIN" \
         "PIN'ini açılacak pencerede belirleyeceksin"
     else
-        tell "Choose a PIN of 6 to 12 digits. It works only on this computer." \
-            "6-12 rakamlı bir PIN belirle. Yalnızca bu bilgisayarda geçerlidir."
+        tell "Choose a PIN of 4 to 12 digits. It works only on this computer." \
+            "4-12 rakamlı bir PIN belirle. Yalnızca bu bilgisayarda geçerlidir."
         $BIN/linux-pin-tpm set-pin --uid "$uid" || die "no PIN set; run this again to continue" \
         "PIN belirlenmedi; devam etmek için bunu yeniden çalıştır"
     fi

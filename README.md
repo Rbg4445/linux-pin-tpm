@@ -71,6 +71,8 @@ screen; logging in after a start or as another user still takes the password.
   the old PIN.
 - 5 wrong PINs in a row block the user for 5 minutes. Each further block lasts
   twice as long, and before it ends only `root` can lift it.
+- **The block counts everywhere at once, also for [passkeys](#passkeys-first-version), and
+  those have no password to fall back on.**
 - If the right PIN does not follow a wrong one within a minute, a message appears on
   the desktop.
 - The TPM's own attempt counter is shared with LUKS and BitLocker PINs, so the
@@ -290,6 +292,16 @@ A window asks for your PIN, and the TPM itself refuses to sign without it. This
 also needs a C++ compiler and Qt 6. It was tried with Chromium and Firefox
 on a demo site in the virtual test setup, and a passkey was created on
 webauthn.io with a real chip.
+
+> [!IMPORTANT]
+> **Passkeys have no password fallback here. Five wrong PINs on the lock screen also block
+> your website sign-ins for 5 minutes, and each further block lasts twice as long, up to
+> 24 hours.** The lock screen, `sudo` and passkeys share one PIN and one counter. On the
+> lock screen and for `sudo` your password still works during a block; the passkey window
+> takes only the PIN. The same goes for [SSH and Git keys](#ssh-and-git) made with it.
+>
+> To end a block early, use your password for `sudo`:
+> `sudo linux-pin-tpm reset --uid $(id -u)`. And keep another way to sign in to every website.
 
 ![Website: asks for a passkey → Browser: sees an ordinary security key → PIN window: shows the website's name, asks for the PIN → TPM chip: signs only with the right PIN](docs/en/passkey-flow.svg)
 

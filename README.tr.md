@@ -67,6 +67,8 @@ bilgisayar açılırken veya kullanıcı değiştirirken yine şifre gerekir.
   değiştirmek için eski PIN gerekir.
 - Art arda 5 yanlış PIN'den sonra kullanıcı 5 dakika engellenir. Her yeni engel iki
   kat uzar; süre dolmadan yalnızca `root` kaldırabilir.
+- **Engel her yerde birden geçerlidir, [passkey'lerde](#passkey-ilk-sürüm) de; onların
+  yedek bir şifresi yoktur.**
 - Yanlış PIN'i bir dakika içinde doğrusu izlemezse masaüstünde bildirim çıkar.
 - TPM'in deneme sayacı LUKS veya BitLocker PIN'leriyle ortaktır. Servis bu
   yüzden TPM haklarının son çeyreğini hiç kullanmaz.
@@ -299,6 +301,16 @@ gösterir. Bir pencere PIN'ini sorar; PIN olmadan TPM'in kendisi imza atmaz. Ayr
 C++ derleyicisi ve Qt 6 gerekir. Chromium ve Firefox'la aynı sanal
 ortamda, bir deneme sitesinde denendi; gerçek çipte webauthn.io'da passkey
 oluşturuldu.
+
+> [!IMPORTANT]
+> **Burada passkey'lerin yedek bir şifresi yoktur. Kilit ekranında girilen beş yanlış PIN,
+> sitelere girişinizi de 5 dakika engeller; her yeni engel öncekinin iki katı sürer, en çok
+> 24 saat.** Kilit ekranı, `sudo` ve passkey'ler aynı PIN'i ve aynı sayacı kullanır. Engel
+> sürerken kilit ekranında ve `sudo`'da şifreniz çalışır; passkey penceresi ise yalnızca PIN
+> kabul eder. Bununla oluşturulan [SSH ve Git anahtarları](#ssh-ve-git) için de aynısı geçerlidir.
+>
+> Engeli erken kaldırmak için `sudo`'ya şifrenizi yazın:
+> `sudo linux-pin-tpm reset --uid $(id -u)`. Her sitede başka bir giriş yolu da bırakın.
 
 ![Site: passkey ister → Tarayıcı: sıradan bir güvenlik anahtarı görür → PIN penceresi: sitenin adını gösterir, PIN'i sorar → TPM çipi: yalnızca doğru PIN ile imzalar](docs/tr/passkey-flow.svg)
 

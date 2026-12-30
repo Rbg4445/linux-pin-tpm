@@ -103,6 +103,7 @@ komutlarıyla birlikte. TPM 2.0 gerekir. Paket kendiliğinden hiçbir şeyi açm
     ./setup.sh enable gnome  # KDE yerine GNOME kullananlar için: kilit ekranı
     ./setup.sh enable admin  # masaüstünün yönetici izni pencerelerinde de (polkit)
     ./setup.sh status
+    ./setup.sh check         # PIN'i zayıflatan şeyleri arar, örneğin şifresiz disk
     ./setup.sh report        # hata bildirirken yapıştırılacak bilgiler
     ./setup.sh uninstall     # her şeyi geri alır, PIN'leri siler
 

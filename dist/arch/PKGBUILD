@@ -1,6 +1,6 @@
 # Maintainer: Rbg4445 <Rbg4445@users.noreply.github.com>
 pkgname=pinguin
-pkgver=0.8.0
+pkgver=0.8.1
 pkgrel=1
 pkgdesc='Sign in with a PIN that the TPM 2.0 chip checks, for the KDE and GNOME lock screens, sudo and passkeys (experimental)'
 arch=(x86_64)

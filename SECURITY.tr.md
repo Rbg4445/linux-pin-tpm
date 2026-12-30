@@ -44,6 +44,10 @@
 
 ## Korumadıkları
 
+`./setup.sh check` (kurulduktan sonra `linux-pin-tpm-setup check`) bunların bir kısmını
+bilgisayarınızda arar: şifresiz disk, başkalarının değiştirebildiği dosyalar, her yerde aynı
+PIN ve PIN'in atladığı ikinci doğrulama. Hiçbir şeyi değiştirmez, kötü yazılım da bulamaz.
+
 - **Hesabında çalışan kötü amaçlı program.** Sahte bir PIN ekranı gösterebilir ve
   yerel oturum koşulunu aşabilir. Şifre için de aynısı geçerlidir. Doğru PIN
   sayacı sıfırladığı için, her girişin ardından birkaç deneme daha yapabilir;

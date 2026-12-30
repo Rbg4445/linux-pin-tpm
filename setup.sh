@@ -66,6 +66,7 @@ USAGE
   uninstall           her şeyi geri al, bütün PIN'leri ve onlarla
                       passkey'leri sil
   status              neyin açık olduğunu göster
+  check               bu bilgisayarda PIN'i zayıflatan şeyleri ara
   packages            bu dağıtımda gereken paketleri kuran komutu yaz
   report              hata bildirimi için gerekenleri yaz; isim ve PIN içermez
 
@@ -89,6 +90,7 @@ usage: linux-pin-tpm-setup <command>
   uninstall           turn everything off and delete all PINs, and with
                       them the passkeys
   status              show what is in use
+  check               look for what weakens the PIN on this computer
   packages            print the command that installs what this needs
   report              print what a bug report needs; no names, no PINs
 
@@ -109,6 +111,7 @@ usage: ./setup.sh <command>
   uninstall           undo everything and delete all PINs, and with them
                       the passkeys
   status              show what is in use
+  check               look for what weakens the PIN on this computer
   packages            print the command that installs what this needs
   report              print what a bug report needs; no names, no PINs
 
@@ -426,6 +429,8 @@ do_install() {
     systemctl is-active --quiet linux-pin-tpmd || die "the daemon does not start; see: journalctl -u linux-pin-tpmd" \
         "servis başlamıyor; bak: journalctl -u linux-pin-tpmd"
     say "daemon installed and running" "servis kuruldu ve çalışıyor"
+    # Before the PIN is chosen, since it should then be a longer one.
+    [ "$(disk_encrypted)" != no ] || warn_about_disk
 
     # Setting a PIN over an old one makes all passkeys useless, so only where the
     # daemon says that there is none. It also answers 2, while the PIN is blocked.
@@ -527,6 +532,75 @@ do_status() {
     [ ! -x $BIN/linux-pin-tpm ] || $BIN/linux-pin-tpm status --uid "${SUDO_UID:-$(id -u)}" || true
 }
 
+# Whether what is on the disk is unreadable without a password: yes, no or unknown.
+disk_encrypted() {
+    local device layers
+    device=$(findmnt -nvo SOURCE / 2>/dev/null | head -n 1) || true
+    [[ $device = /dev/* ]] || { echo unknown; return; } # ZFS, a live system, a container
+    layers=$(lsblk -snro TYPE,FSTYPE "$device" 2>/dev/null) || true
+    [ -n "$layers" ] || { echo unknown; return; }
+    grep -qE '^crypt( |$)|crypto_LUKS' <<<"$layers" && echo yes || echo no
+}
+
+warn_about_disk() {
+    say "the disk is NOT encrypted: whoever steals this computer can read your files, find out a PIN of 6 digits and use its passkeys; use 12 random digits, and encrypt the disk when you next install the system" \
+        "disk ŞİFRELİ DEĞİL: bu bilgisayarı çalan biri dosyalarını okuyabilir, 6 haneli PIN'i bulup ona bağlı passkey'leri kullanabilir; 12 haneli rastgele bir PIN seç, sistemi bir daha kurarken de diski şifrele"
+}
+
+others_can_change() {
+    local uid gid mode
+    read -r uid gid mode < <(stat -Lc '%u %g 0%a' "$1")
+    [ "$uid" = 0 ] && (((mode & 02) == 0)) || return 0
+    # Debian lets the group staff write to /usr/local, but nobody is in it.
+    [ "$gid" != 0 ] && (((mode & 020) != 0)) && [ -n "$(getent group "$gid" | cut -d: -f4)" ]
+}
+
+# Looks for what makes the PIN weaker than it should be. Changes nothing. The answer
+# is 0 if it finds nothing.
+do_check() {
+    local found=0 file service others loose=
+    case $(disk_encrypted) in
+        yes) say "the disk is encrypted" "disk şifreli" ;;
+        no) warn_about_disk; found=1 ;;
+        *) say "cannot tell whether the disk is encrypted" "diskin şifreli olup olmadığı anlaşılamadı" ;;
+    esac
+
+    # Whoever can change one of these can become root or read PINs.
+    for file in $BIN $BIN/linux-pin-tpm $BIN/linux-pin-tpmd $BIN/linux-pin-tpm-{uhid,passkey,dialog,setup} \
+        "$(module_dir)" "$(module_dir)/$MODULE" $UNIT $WATCH_UNIT $UHID_UNIT $AGENT_UNIT \
+        /etc/pam.d /etc/pam.d/{sudo,sudo-i,kde,gdm-password,polkit-1}; do
+        [ -e "$file" ] || continue
+        ! others_can_change "$file" || loose+=" $file"
+    done
+    if [ -n "$loose" ]; then
+        say "others than root can change:$loose" "root dışında biri şunları değiştirebilir:$loose"
+        found=1
+    else
+        say "only root can change the installed files" "kurulu dosyaları yalnızca root değiştirebilir"
+    fi
+
+    if systemctl is-active --quiet linux-pin-tpm-uhid && { enabled sudo || enabled admin; }; then
+        say "the same PIN signs in to websites and makes someone administrator; malware that sees you type it can do both. To separate them: $SELF disable sudo, and $SELF disable admin" \
+        "aynı PIN hem sitelere giriyor hem yönetici izni veriyor; onu yazarken gören kötü bir yazılım ikisini de yapabilir. Ayırmak için: $SELF disable sudo ve $SELF disable admin"
+        found=1
+    fi
+    for service in kde gnome sudo admin; do
+        enabled $service || continue
+        others=$(skipped "$(pam_file $service)")
+        [ -z "$others" ] || { found=1; say "$service: the PIN is enough by itself there; it skips $others" \
+        "$service: orada PIN tek başına yeter, şunlar atlanır: $others"; }
+    done
+    if ! systemctl is-active --quiet linux-pin-tpmd; then
+        say "the daemon is not running, so only the password works" "servis çalışmıyor, yani yalnızca şifre geçerli"
+        found=1
+    fi
+    [ $found = 0 ] && tell "Nothing found. What a PIN cannot protect against is in SECURITY.md." \
+        "Bir sorun bulunmadı. PIN'in koruyamadığı şeyler SECURITY.tr.md içinde." ||
+        tell "Your password and PIN keep working; the points above are for you to decide." \
+        "Şifren ve PIN'in çalışmaya devam ediyor; yukarıdakilere sen karar verirsin."
+    return $found
+}
+
 do_report() {
     # For whoever reads the bug report.
     turkish=no
@@ -558,6 +632,7 @@ case $command in
     uninstall | off) [ $# = 1 ] || usage ;;
     enable | disable) [ $# = 2 ] || usage; [ "$2" = passkey ] || pam_file "$2" >/dev/null ;;
     status) [ $# = 1 ] || usage; do_status; exit ;;
+    check) [ $# = 1 ] || usage; do_check && exit || exit 1 ;;
     packages)
         [ $# = 1 ] || usage
         packages || die "this distribution is not known here; README.md names what is needed" \

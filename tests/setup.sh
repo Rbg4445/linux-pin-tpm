@@ -22,8 +22,8 @@ for modules in /usr/lib/x86_64-linux-gnu/security /usr/lib/aarch64-linux-gnu/sec
     [ ! -e $modules/pam_unix.so ] || break
 done
 mount -t tmpfs none /run
-mount -t tmpfs none $modules
-mount -t tmpfs none $PAM
+mount -t tmpfs -o mode=755 none $modules
+mount -t tmpfs -o mode=755 none $PAM
 touch $modules/pam_unix.so
 built=target/debug/lib$MODULE
 [ -e $built ] || built=target/release/lib$MODULE
@@ -135,6 +135,40 @@ for case in 'targetpw yes' '!targetpw no' 'env_reset no' 'targetpw,!targetpw no'
     setup disable sudo
 done
 
+start "check"
+# Real files of root look like someone else's in a user namespace.
+mkdir -p /etc/systemd # containers may lack it
+mount -t tmpfs -o mode=755 none /etc/systemd
+mount -t tmpfs -o mode=755 none /usr/local
+printf 'auth include system-auth\n' >$PAM/sudo
+printf '#!/bin/sh\necho /dev/root\n' >/run/fake/findmnt
+printf '#!/bin/sh\n[ "$3 $4" != "linux-pin-tpm-uhid " ] || exit ${PASSKEYS:-1}\n' >/run/fake/systemctl
+checks() { env PATH=/run/fake:"$PATH" LC_ALL=C "$@" ./setup.sh check >/run/out 2>&1; }
+# disk WORDS: what lsblk says of the disk below /
+disk() { printf '#!/bin/sh\nprintf "%s"\n' "$1" >/run/fake/lsblk; chmod 755 /run/fake/*; }
+disk 'crypt btrfs\\npart crypto_LUKS\\ndisk \\n'
+checks || fail "check finds something: $(cat /run/out)"
+grep -q 'disk is encrypted' /run/out || fail "check does not see the encryption: $(cat /run/out)"
+disk 'lvm ext4\\ncrypt LVM2_member\\npart crypto_LUKS\\n'
+checks || fail "check with LVM: $(cat /run/out)"
+disk ''
+checks || fail "check: not knowing is no finding: $(cat /run/out)"
+grep -q 'cannot tell' /run/out || fail "check claims to know: $(cat /run/out)"
+disk 'part btrfs\\ndisk \\n'
+! checks && grep -q 'NOT encrypted' /run/out || fail "check misses a plain disk: $(cat /run/out)"
+disk 'crypt ext4\\n'
+setup enable sudo || fail "enable: $(cat /run/out)"
+checks || fail "check with sudo alone: $(cat /run/out)"
+! checks PASSKEYS=0 && grep -q 'same PIN' /run/out || fail "check misses one PIN for both: $(cat /run/out)"
+sed -i '$a auth required pam_u2f.so' $PAM/sudo
+! checks && grep -q 'skips pam_u2f.so' /run/out || fail "check misses a second factor: $(cat /run/out)"
+sed -i '$d' $PAM/sudo
+chmod g+w $PAM/sudo
+checks || fail "check: the group of root is root: $(cat /run/out)"
+chmod o+w $PAM/sudo
+! checks && grep -q "can change: $PAM/sudo\$" /run/out || fail "check misses a file anyone can change: $(cat /run/out)"
+rm /run/fake/*
+
 start "a module that does not load"
 echo 'auth include system-auth' >$PAM/sudo
 echo broken >$modules/$MODULE
@@ -143,7 +177,7 @@ rm $modules/$MODULE
 refuses enable sudo
 [ "$(count sudo)" = 0 ] || fail "enabled without a working module"
 
-for wrong in "" "enable" "enable all" "install all" "install guided x" "install guided passkey" "install passkey x" "uninstall guided" "enable ../../tmp/x" "status sudo" "packages x" "report x"; do
+for wrong in "" "enable" "enable all" "install all" "install guided x" "install guided passkey" "install passkey x" "uninstall guided" "enable ../../tmp/x" "status sudo" "check x" "packages x" "report x"; do
     # shellcheck disable=SC2086
     refuses $wrong
 done

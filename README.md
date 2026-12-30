@@ -110,6 +110,7 @@ then run in it:
     ./setup.sh enable gnome  # GNOME instead of KDE: its lock screen
     ./setup.sh enable admin  # and for the desktop's administrator windows (polkit)
     ./setup.sh status
+    ./setup.sh check         # looks for what weakens the PIN, such as an unencrypted disk
     ./setup.sh report        # what to paste into a bug report
     ./setup.sh uninstall     # undoes everything
 

@@ -49,6 +49,10 @@ in this repository's Security tab.
 
 ## What it does not protect against
 
+`./setup.sh check` (`linux-pin-tpm-setup check` after installing) looks for some of this on
+your computer: an unencrypted disk, files that others can change, one PIN for everything,
+and a second factor that the PIN skips. It changes nothing and cannot find malware.
+
 - **Malware in your account.** It can show a fake PIN prompt and get around the
   local session check, just as it can with a password. The right PIN resets the
   counter, so it can try a few more PINs after each login; do not choose one that

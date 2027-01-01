@@ -1,5 +1,5 @@
-//! Per-user files: `<uid>.pinkey`, `<uid>.fails` and `<uid>.wrong`, and for the
-//! administrator PIN `<uid>.admin.pinkey` and `<uid>.admin.fails`.
+//! Per-user files: `<uid>.pinkey`, `<uid>.fails` and `<uid>.wrong`, and the same with
+//! `<uid>.admin` for the administrator PIN.
 
 use crate::{Error, KeyBlob, Result, notice::WrongPins, pinlock::Record};
 use std::{
@@ -92,13 +92,13 @@ impl Store {
     }
 
     /// Only for a message to the user, so an unreadable file counts as none.
-    pub fn wrong_pins(&self, uid: u32) -> Result<WrongPins> {
-        let data = self.read(&format!("{uid}.wrong"))?;
+    pub fn wrong_pins(&self, slot: Slot) -> Result<WrongPins> {
+        let data = self.read(&format!("{slot}.wrong"))?;
         Ok(data.and_then(|d| WrongPins::from_bytes(&d)).unwrap_or_default())
     }
 
-    pub fn set_wrong_pins(&self, uid: u32, wrong: WrongPins) -> Result<()> {
-        let name = format!("{uid}.wrong");
+    pub fn set_wrong_pins(&self, slot: Slot, wrong: WrongPins) -> Result<()> {
+        let name = format!("{slot}.wrong");
         if wrong.is_empty() {
             self.delete(&name)
         } else {
@@ -116,9 +116,10 @@ impl Store {
         }
         File::open(&self.dir)?.sync_all()?;
         if !admin {
-            self.delete(&format!("{uid}.wrong"))?;
+            self.delete(&format!("{uid}.admin.wrong"))?;
             self.delete(&format!("{uid}.admin.fails"))?;
         }
+        self.delete(&format!("{slot}.wrong"))?;
         self.delete(&format!("{slot}.fails"))
     }
 

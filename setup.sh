@@ -556,8 +556,6 @@ others_can_change() {
     [ "$gid" != 0 ] && (((mode & 020) != 0)) && [ -n "$(getent group "$gid" | cut -d: -f4)" ]
 }
 
-# Looks for what makes the PIN weaker than it should be. Changes nothing. The answer
-# is 0 if it finds nothing.
 # A second PIN for becoming administrator. 2: it is set, but blocked at the moment.
 has_admin_pin() {
     local code=0
@@ -565,6 +563,8 @@ has_admin_pin() {
     [ $code = 0 ] || [ $code = 2 ]
 }
 
+# Looks for what makes the PIN weaker than it should be. Changes nothing. The answer
+# is 0 if it finds nothing.
 do_check() {
     local found=0 file service others loose=
     case $(disk_encrypted) in

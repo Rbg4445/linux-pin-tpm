@@ -65,19 +65,27 @@ impl Service {
         if caller != uid {
             return Reply { status: Status::Denied, attempts_left: 0 };
         }
-        let mut count = 0;
-        let result = now().and_then(|now| self.note(uid, |w| count = w.take(now)));
+        let mut count = 0_u8;
+        let result = now().and_then(|now| {
+            let mut take = |admin| {
+                self.note(Slot { uid, admin }, |w| count = count.saturating_add(w.take(now)))
+            };
+            take(false)?;
+            take(true)
+        });
         match result {
             Ok(()) => Reply { status: Status::Ok, attempts_left: count },
             Err(_) => Reply { status: Status::Failed, attempts_left: 0 },
         }
     }
 
-    fn note(&self, uid: u32, change: impl FnOnce(&mut WrongPins)) -> Result<()> {
-        let before = self.store.wrong_pins(uid)?;
+    /// Apart for each PIN: who knows only the normal one could otherwise hide guesses at
+    /// the administrator PIN by entering it after them.
+    fn note(&self, slot: Slot, change: impl FnOnce(&mut WrongPins)) -> Result<()> {
+        let before = self.store.wrong_pins(slot)?;
         let mut wrong = before;
         change(&mut wrong);
-        if wrong == before { Ok(()) } else { self.store.set_wrong_pins(uid, wrong) }
+        if wrong == before { Ok(()) } else { self.store.set_wrong_pins(slot, wrong) }
     }
 
     /// Requests about passkeys. Only the user's own, and that includes root:
@@ -145,8 +153,8 @@ impl Service {
                 // the new PIN. Root must remove it first, for root's PINs too.
                 let old = self.store.key(slot)?;
                 if slot.admin && old.is_none() {
-                    // The first one needs the real password, and the normal PIN to
-                    // see that they differ: the same PIN twice would separate nothing.
+                    // The first one needs root, which until then the normal PIN may give,
+                    // and the normal PIN itself to see that they differ: the same PIN twice would separate nothing.
                     if !root {
                         return Ok(Status::Denied);
                     }
@@ -243,13 +251,13 @@ impl Service {
         }
         self.save(slot, &lock)?;
         let noted = now().and_then(|now| match &result {
-            Ok(()) => self.note(uid, |w| w.right(now)),
-            Err(Error::WrongPin) => self.note(uid, |w| w.wrong(now)),
+            Ok(()) => self.note(slot, |w| w.right(now)),
+            Err(Error::WrongPin) => self.note(slot, |w| w.wrong(now)),
             Err(_) => Ok(()),
         });
         // Only a message depends on it, so it must not stop a login.
         if let Err(e) = noted {
-            eprintln!("cannot note the attempt of uid {uid}: {e}");
+            eprintln!("cannot note the attempt of uid {slot}: {e}");
         }
         match result {
             Ok(()) => Ok(Status::Ok),

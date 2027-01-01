@@ -142,6 +142,29 @@ fn the_administrator_pin_is_a_pin_of_its_own() {
     assert_eq!(fs::read_dir(state(&tpm)).unwrap().count(), 0, "something is left");
 }
 
+/// Who knows only the normal PIN must not be able to hide guesses at the other one.
+#[test]
+fn the_normal_pin_does_not_hide_guesses_at_the_administrator_pin() {
+    let (tpm, mut s) = start(64);
+    enroll(&mut s, ALICE, "493817");
+    let set = second(Op::SetPin, ALICE, Some("493817"), Some("716093"));
+    assert_eq!(s.handle(0, &set).status, Status::Ok);
+    for admin in [true, false] {
+        let guess = Request { admin, ..request(Op::Verify, ALICE, Some("000000"), None) };
+        let other = if admin { "493817" } else { "716093" };
+        let right = Request { admin: !admin, ..request(Op::Verify, ALICE, Some(other), None) };
+        assert_eq!(s.handle(ALICE, &guess).status, Status::WrongPin);
+        assert_eq!(s.handle(ALICE, &right).status, Status::Ok);
+        let name = if admin { "1000.admin.wrong" } else { "1000.wrong" };
+        let file = state(&tpm).join(name);
+        let mut data = fs::read(&file).unwrap_or_else(|_| panic!("{name} was forgotten"));
+        data[8..].fill(0); // as if it had happened long ago
+        fs::write(&file, data).unwrap();
+    }
+    let told = s.handle(ALICE, &request(Op::WrongPins, ALICE, None, None));
+    assert_eq!((told.status, told.attempts_left), (Status::Ok, 2), "both are reported");
+}
+
 /// A damaged file must not turn into "there is none", for which the normal PIN counts.
 #[test]
 fn a_damaged_administrator_pin_is_not_a_missing_one() {

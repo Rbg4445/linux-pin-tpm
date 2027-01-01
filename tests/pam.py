@@ -94,7 +94,7 @@ def session(remote=0, seat="seat0", active=True):
 
 shutil.copy(f"{ROOT}/target/debug/libpam_linux_pin_tpm.so", f"{T}/module.so")
 # Like "setup.sh enable": our line, then the password.
-for name in ("pin-test", "polkit-1", "gdm-password"):
+for name in ("pin-test", "polkit-1", "gdm-password", "kde"):
     write(f"/etc/pam.d/{name}", f"-auth sufficient {T}/module.so socket={SOCKET}\n"
           "auth required pam_unix.so try_first_pass\naccount required pam_permit.so\n")
 
@@ -297,6 +297,29 @@ check("blocked: the right PIN does not help", [PIN], False, says=["PIN is blocke
 check("blocked: the password works", [PASSWORD], True, says=["PIN is blocked"], never=[OFFER])
 control("reset")
 check("root ended the block", [PIN], True, says=[OFFER])
+
+# A second PIN for becoming administrator. Whatever is not a lock screen wants it.
+ADMIN, ADMIN_OFFER = "716093", "Administrator PIN (or password)"
+done = control("set-pin", "--admin", "--stdin", answer=f"{PIN}\n{PIN}\n")
+if done.returncode != 3 or "must differ" not in done.stderr:
+    sys.exit(f"the same PIN twice: {done}")
+done = control("set-pin", "--admin", "--stdin", answer=f"{PIN}\n{ADMIN}\n")
+if done.returncode:
+    sys.exit(f"no administrator PIN set: {done.stdout}{done.stderr}")
+check("the administrator PIN for sudo", [ADMIN], True, says=[ADMIN_OFFER])
+check("the normal PIN is not enough there", [PIN, "wrong"], False, says=[ADMIN_OFFER, "Wrong PIN."])
+check("the password still is", [PASSWORD], True, says=[ADMIN_OFFER])
+check("polkit wants the administrator PIN", [PIN, "wrong"], False, says=[ADMIN_OFFER], service="polkit-1", connected=UID)
+check("polkit takes the administrator PIN", [ADMIN], True, says=[ADMIN_OFFER], service="polkit-1", connected=UID)
+check("GNOME's lock screen wants the normal one", [PIN], True, says=[OFFER], never=[ADMIN_OFFER], seat="seat0", **GDM)
+check("KDE's lock screen wants the normal one", [PIN], True, says=[OFFER], never=[ADMIN_OFFER], service="kde", as_user=True)
+check("KDE's lock screen refuses the other", [ADMIN, "wrong"], False, service="kde", as_user=True)
+for _ in range(5):
+    check("a wrong administrator PIN", ["111222", "wrong"], False, says=["Wrong PIN"])
+check("blocked: the normal PIN does not stand in", [PIN], False, says=["PIN is blocked"], never=[OFFER])
+check("the lock screen is not blocked with it", [PIN], True, says=[OFFER], service="kde", as_user=True)
+control("remove", "--admin")
+check("without it the normal PIN counts again", [PIN], True, says=[OFFER], never=[ADMIN_OFFER])
 
 write(f"{T}/module.so", "broken")
 check("a broken module: the password works", [PASSWORD], True, never=[OFFER])

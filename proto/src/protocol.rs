@@ -8,6 +8,8 @@ use std::{
 };
 
 const VERSION: u8 = 3;
+/// Set in the byte of the operation when it is about the administrator PIN.
+const ADMIN: u8 = 0x80;
 const PIN_FIELD: usize = 1 + 12;
 pub const REQUEST_LEN: usize = 2 + 4 + 2 * PIN_FIELD;
 pub const REPLY_LEN: usize = 2;
@@ -18,13 +20,14 @@ pub const MAX_DATA: usize = 1024;
 pub enum Op {
     /// Check `pin`.
     Verify = 1,
-    /// Set `new_pin`. Needs the current `pin` unless the caller is root.
+    /// Set `new_pin`. Needs the current `pin` unless the caller is root. The first
+    /// administrator PIN needs root and, as `pin`, the normal PIN, which must differ.
     SetPin = 2,
     /// Report whether a PIN is set and how many attempts are left.
     Status = 3,
     /// Forget failed attempts. Root only.
     Reset = 4,
-    /// Delete the PIN. Root only.
+    /// Delete the PIN, and with the normal one also the administrator PIN. Root only.
     Remove = 5,
     /// Create a key for a website. Needs the `pin`, only for the caller.
     /// The reply carries the public key (x and y) and the key's blob.
@@ -49,6 +52,9 @@ pub struct Request {
     pub op: Op,
     /// The account the request is about, which may differ from the caller.
     pub uid: u32,
+    /// About the second PIN, which only counts for becoming administrator. Once it is
+    /// set, the normal one no longer does.
+    pub admin: bool,
     pub pin: Option<Pin>,
     pub new_pin: Option<Pin>,
 }
@@ -71,6 +77,8 @@ pub enum Status {
     WrongTpm = 9,
     /// The passkey belongs to a PIN that no longer exists.
     StalePasskey = 10,
+    /// The administrator PIN would be the same as the normal one.
+    SamePin = 11,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -85,7 +93,7 @@ impl Request {
     pub fn encode(&self, out: &mut [u8; REQUEST_LEN]) {
         out.fill(0);
         out[0] = VERSION;
-        out[1] = self.op as u8;
+        out[1] = self.op as u8 | if self.admin { ADMIN } else { 0 };
         out[2..6].copy_from_slice(&self.uid.to_be_bytes());
         for (field, pin) in out[6..].chunks_exact_mut(PIN_FIELD).zip([&self.pin, &self.new_pin]) {
             if let Some(pin) = pin {
@@ -100,7 +108,7 @@ impl Request {
         if data[0] != VERSION {
             return None;
         }
-        let op = match data[1] {
+        let op = match data[1] & !ADMIN {
             1 => Op::Verify,
             2 => Op::SetPin,
             3 => Op::Status,
@@ -114,6 +122,7 @@ impl Request {
         let mut pins = data[6..].chunks_exact(PIN_FIELD).map(decode_pin);
         Some(Request {
             op,
+            admin: data[1] & ADMIN != 0,
             uid: u32::from_be_bytes(data[2..6].try_into().ok()?),
             pin: pins.next()??,
             new_pin: pins.next()??,
@@ -150,6 +159,7 @@ impl Reply {
             8 => Status::WeakPin,
             9 => Status::WrongTpm,
             10 => Status::StalePasskey,
+            11 => Status::SamePin,
             _ => return None,
         };
         Some(Reply { status, attempts_left: data[1] })
@@ -219,21 +229,34 @@ mod tests {
 
     #[test]
     fn request_round_trip() {
-        let req =
-            Request { op: Op::SetPin, uid: 1000, pin: pin("123456"), new_pin: pin("123456789012") };
-        let back = Request::decode(&encoded(req)).unwrap();
-        assert_eq!((back.op, back.uid), (Op::SetPin, 1000));
-        assert_eq!(back.pin.unwrap().as_bytes(), b"123456");
-        assert_eq!(back.new_pin.unwrap().as_bytes(), b"123456789012");
+        for admin in [false, true] {
+            let (old, new) = (pin("123456"), pin("123456789012"));
+            let req = Request { op: Op::SetPin, uid: 1000, admin, pin: old, new_pin: new };
+            let back = Request::decode(&encoded(req)).unwrap();
+            assert_eq!((back.op, back.uid, back.admin), (Op::SetPin, 1000, admin));
+            assert_eq!(back.pin.unwrap().as_bytes(), b"123456");
+            assert_eq!(back.new_pin.unwrap().as_bytes(), b"123456789012");
+        }
     }
 
     #[test]
     fn malformed_requests_are_rejected() {
-        let good = encoded(Request { op: Op::Verify, uid: 1, pin: pin("123456"), new_pin: None });
+        let (pin, new_pin) = (pin("123456"), None);
+        let good = encoded(Request { op: Op::Verify, uid: 1, admin: false, pin, new_pin });
         assert!(Request::decode(&good).is_some());
-        for (index, value) in
-            [(0, 1), (1, 0), (1, 9), (6, 5), (6, 13), (6, 255), (7, b'x'), (7, 0xff), (19, 1)]
-        {
+        for (index, value) in [
+            (0, 1),
+            (1, 0),
+            (1, 9),
+            (1, 0x80),
+            (1, 0x89),
+            (6, 5),
+            (6, 13),
+            (6, 255),
+            (7, b'x'),
+            (7, 0xff),
+            (19, 1),
+        ] {
             let mut bad = good;
             bad[index] = value;
             assert!(Request::decode(&bad).is_none(), "byte {index} = {value}");
@@ -249,8 +272,8 @@ mod tests {
             state ^= state << 17;
             state
         };
-        let good =
-            encoded(Request { op: Op::SetPin, uid: 1, pin: pin("493817"), new_pin: pin("580264") });
+        let (pin, new_pin) = (pin("493817"), pin("580264"));
+        let good = encoded(Request { op: Op::SetPin, uid: 1, admin: false, pin, new_pin });
         let mut accepted = 0;
         for _ in 0..200_000 {
             let mut data = good;

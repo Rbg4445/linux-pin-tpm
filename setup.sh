@@ -558,6 +558,13 @@ others_can_change() {
 
 # Looks for what makes the PIN weaker than it should be. Changes nothing. The answer
 # is 0 if it finds nothing.
+# A second PIN for becoming administrator. 2: it is set, but blocked at the moment.
+has_admin_pin() {
+    local code=0
+    $BIN/linux-pin-tpm status --admin --uid "${SUDO_UID:-$(id -u)}" >/dev/null 2>&1 || code=$?
+    [ $code = 0 ] || [ $code = 2 ]
+}
+
 do_check() {
     local found=0 file service others loose=
     case $(disk_encrypted) in
@@ -580,9 +587,9 @@ do_check() {
         say "only root can change the installed files" "kurulu dosyaları yalnızca root değiştirebilir"
     fi
 
-    if systemctl is-active --quiet linux-pin-tpm-uhid && { enabled sudo || enabled admin; }; then
-        warn "the same PIN signs in to websites and makes someone administrator; malware that sees you type it can do both. To separate them: $SELF disable sudo, and $SELF disable admin" \
-        "aynı PIN hem sitelere giriyor hem yönetici izni veriyor; onu yazarken gören kötü bir yazılım ikisini de yapabilir. Ayırmak için: $SELF disable sudo ve $SELF disable admin"
+    if systemctl is-active --quiet linux-pin-tpm-uhid && { enabled sudo || enabled admin; } && ! has_admin_pin; then
+        warn "the same PIN signs in to websites and makes someone administrator; malware that sees you type it can do both. Set an administrator PIN to separate them, in the settings of PinGuin" \
+        "aynı PIN hem sitelere giriyor hem yönetici izni veriyor; onu yazarken gören kötü bir yazılım ikisini de yapabilir. Ayırmak için PinGuin ayarlarından bir yönetici PIN'i belirle"
         found=1
     fi
     for service in kde gnome sudo admin; do

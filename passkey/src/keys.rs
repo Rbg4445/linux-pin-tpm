@@ -36,7 +36,7 @@ impl Daemon {
     fn call(&self, op: Op, pin: &Pin, data: &[u8]) -> Result<Vec<u8>, KeyError> {
         let uid = rustix::process::getuid().as_raw();
         let pin = Pin::new(String::from_utf8_lossy(pin.as_bytes()).into_owned());
-        let req = Request { op, uid, pin: pin.ok(), new_pin: None };
+        let req = Request { op, uid, admin: false, pin: pin.ok(), new_pin: None };
         let (reply, data) =
             client::call_with_data(&self.socket, &req, data, Duration::from_secs(10)).map_err(
                 |e| {
@@ -64,7 +64,7 @@ impl Daemon {
 impl Keys for Daemon {
     fn has_pin(&self) -> bool {
         let uid = rustix::process::getuid().as_raw();
-        let req = Request { op: Op::Status, uid, pin: None, new_pin: None };
+        let req = Request { op: Op::Status, uid, admin: false, pin: None, new_pin: None };
         client::call(&self.socket, &req, Duration::from_secs(5))
             .is_ok_and(|r| matches!(r.status, Status::Ok | Status::Blocked))
     }

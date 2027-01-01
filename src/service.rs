@@ -3,7 +3,7 @@ use crate::{
     notice::WrongPins,
     pinkdf::Params,
     pinlock::{PinLock, PinLockError},
-    store::Store,
+    store::{Slot, Store},
 };
 use std::{
     cell::RefCell,
@@ -24,9 +24,9 @@ pub struct Service {
     store: Store,
     tpm: TpmSource,
     params: Params,
-    /// When blocks end that began while the daemon was running, by uid, on a clock
+    /// When blocks end that began while the daemon was running, by PIN, on a clock
     /// that nobody can move.
-    blocks: RefCell<HashMap<u32, Duration>>,
+    blocks: RefCell<HashMap<Slot, Duration>>,
 }
 
 impl Service {
@@ -44,7 +44,8 @@ impl Service {
         if req.op == Op::WrongPins {
             return self.wrong_pins(caller, req.uid);
         }
-        let status = self.run(caller, req).unwrap_or_else(|e| {
+        let slot = Slot { uid: req.uid, admin: req.admin };
+        let status = self.run(caller, slot, req).unwrap_or_else(|e| {
             eprintln!("request {:?} for uid {} failed: {e}", req.op, req.uid);
             match e {
                 Error::WrongTpm => Status::WrongTpm,
@@ -54,7 +55,7 @@ impl Service {
         let attempts_left = match status {
             // Nothing about an account is revealed to other users.
             Status::Denied => 0,
-            _ => self.attempts_left(req.uid).unwrap_or(0),
+            _ => self.attempts_left(slot).unwrap_or(0),
         };
         Reply { status, attempts_left }
     }
@@ -85,7 +86,11 @@ impl Service {
         if caller != req.uid {
             return (Reply { status: Status::Denied, attempts_left: 0 }, Vec::new());
         }
-        let (status, answer) = self.run_passkey(req, data).unwrap_or_else(|e| {
+        if req.admin {
+            return (Reply { status: Status::Invalid, attempts_left: 0 }, Vec::new());
+        }
+        let slot = Slot { uid: req.uid, admin: false };
+        let (status, answer) = self.run_passkey(slot, req, data).unwrap_or_else(|e| {
             eprintln!("request {:?} for uid {} failed: {e}", req.op, req.uid);
             let status = match e {
                 Error::WrongTpm => Status::WrongTpm,
@@ -95,15 +100,15 @@ impl Service {
             };
             (status, Vec::new())
         });
-        (Reply { status, attempts_left: self.attempts_left(req.uid).unwrap_or(0) }, answer)
+        (Reply { status, attempts_left: self.attempts_left(slot).unwrap_or(0) }, answer)
     }
 
-    fn run_passkey(&mut self, req: &Request, data: &[u8]) -> Result<(Status, Vec<u8>)> {
-        let Some(key) = self.store.key(req.uid)? else {
+    fn run_passkey(&mut self, slot: Slot, req: &Request, data: &[u8]) -> Result<(Status, Vec<u8>)> {
+        let Some(key) = self.store.key(slot)? else {
             return Ok((Status::NotEnrolled, Vec::new()));
         };
         // Counts wrong PINs, for passkeys and logins together.
-        let status = self.check(req.uid, &key, req.pin.as_ref())?;
+        let status = self.check(slot, &key, req.pin.as_ref())?;
         let (Status::Ok, Some(pin)) = (status, &req.pin) else {
             return Ok((status, Vec::new()));
         };
@@ -123,7 +128,7 @@ impl Service {
         }
     }
 
-    fn run(&mut self, caller: u32, req: &Request) -> Result<Status> {
+    fn run(&mut self, caller: u32, slot: Slot, req: &Request) -> Result<Status> {
         let root = caller == 0;
         if !root && (caller != req.uid || matches!(req.op, Op::Reset | Op::Remove)) {
             return Ok(Status::Denied);
@@ -138,7 +143,25 @@ impl Service {
                 }
                 // A key that cannot be read cannot tell which TPM to trust with
                 // the new PIN. Root must remove it first, for root's PINs too.
-                let old = self.store.key(req.uid)?;
+                let old = self.store.key(slot)?;
+                if slot.admin && old.is_none() {
+                    // The first one needs the real password, and the normal PIN to
+                    // see that they differ: the same PIN twice would separate nothing.
+                    if !root {
+                        return Ok(Status::Denied);
+                    }
+                    let normal = Slot { admin: false, ..slot };
+                    let Some(key) = self.store.key(normal)? else {
+                        return Ok(Status::NotEnrolled);
+                    };
+                    let status = self.check(normal, &key, req.pin.as_ref())?;
+                    if status != Status::Ok {
+                        return Ok(status);
+                    }
+                    if req.pin.as_ref().is_some_and(|pin| pin.matches(new_pin)) {
+                        return Ok(Status::SamePin);
+                    }
+                }
                 let key = if root {
                     self.engine()?.enroll(req.uid, new_pin, old.as_ref())?
                 } else {
@@ -149,48 +172,51 @@ impl Service {
                     let Some(pin) = &req.pin else {
                         return Ok(Status::Invalid);
                     };
-                    let status = self.check(req.uid, &old, Some(pin))?;
+                    let status = self.check(slot, &old, Some(pin))?;
                     if status != Status::Ok {
                         return Ok(status);
                     }
                     self.engine()?.change_pin(req.uid, &old, pin, new_pin)?
                 };
-                self.store.set_key(req.uid, &key)?;
+                self.store.set_key(slot, &key)?;
                 // The new PIN counts already, so this must not look like a failure.
-                if let Err(e) = self.unblock(req.uid) {
-                    eprintln!("cannot clear the attempts of uid {}: {e}", req.uid);
+                if let Err(e) = self.unblock(slot) {
+                    eprintln!("cannot clear the attempts of uid {slot}: {e}");
                 }
-                eprintln!("uid {caller} set the PIN of uid {}", req.uid);
+                eprintln!("uid {caller} set the PIN of uid {slot}");
                 Ok(Status::Ok)
             }
             Op::PasskeyCreate | Op::PasskeySign | Op::WrongPins => Ok(Status::Invalid),
             Op::Reset => {
-                self.unblock(req.uid)?;
+                self.unblock(slot)?;
                 Ok(Status::Ok)
             }
             Op::Remove => {
-                self.store.remove(req.uid)?;
-                self.blocks.borrow_mut().remove(&req.uid);
-                eprintln!("uid {caller} removed the PIN of uid {}", req.uid);
+                self.store.remove(slot)?;
+                self.blocks
+                    .borrow_mut()
+                    .retain(|s, _| *s != slot && (slot.admin || s.uid != slot.uid));
+                eprintln!("uid {caller} removed the PIN of uid {slot}");
                 Ok(Status::Ok)
             }
-            Op::Verify => match self.store.key(req.uid)? {
-                Some(key) => self.check(req.uid, &key, req.pin.as_ref()),
+            Op::Verify => match self.store.key(slot)? {
+                Some(key) => self.check(slot, &key, req.pin.as_ref()),
                 None => Ok(Status::NotEnrolled),
             },
-            Op::Status => Ok(match self.store.key(req.uid)? {
+            Op::Status => Ok(match self.store.key(slot)? {
                 None => Status::NotEnrolled,
-                Some(_) if self.lock(req.uid)?.check(req.uid, now()?).is_err() => Status::Blocked,
+                Some(_) if self.lock(slot)?.check(slot.uid, now()?).is_err() => Status::Blocked,
                 Some(_) => Status::Ok,
             }),
         }
     }
 
-    fn check(&mut self, uid: u32, key: &KeyBlob, pin: Option<&Pin>) -> Result<Status> {
+    fn check(&mut self, slot: Slot, key: &KeyBlob, pin: Option<&Pin>) -> Result<Status> {
         let Some(pin) = pin else {
             return Ok(Status::Invalid);
         };
-        let mut lock = self.lock(uid)?;
+        let uid = slot.uid;
+        let mut lock = self.lock(slot)?;
         match lock.reserve(uid, now()?) {
             Ok(()) => {}
             Err(PinLockError::BadRecords) => return Err(Error::BadKeyFile),
@@ -205,7 +231,7 @@ impl Service {
             return Ok(Status::TpmLocked);
         }
         // Counted first, so killing the daemon midway is not a free guess.
-        self.save(uid, &lock)?;
+        self.save(slot, &lock)?;
         let result = engine.verify(uid, key, pin);
         match &result {
             Ok(()) => lock.record_pin_success(uid),
@@ -215,7 +241,7 @@ impl Service {
             // The TPM did not judge the PIN.
             Err(_) => lock.give_back(uid),
         }
-        self.save(uid, &lock)?;
+        self.save(slot, &lock)?;
         let noted = now().and_then(|now| match &result {
             Ok(()) => self.note(uid, |w| w.right(now)),
             Err(Error::WrongPin) => self.note(uid, |w| w.wrong(now)),
@@ -233,18 +259,18 @@ impl Service {
         }
     }
 
-    fn attempts_left(&self, uid: u32) -> Result<u8> {
-        let lock = self.lock(uid)?;
-        if lock.check(uid, now()?).is_err() {
+    fn attempts_left(&self, slot: Slot) -> Result<u8> {
+        let lock = self.lock(slot)?;
+        if lock.check(slot.uid, now()?).is_err() {
             return Ok(0);
         }
         let used = lock.records().first().map_or(0, |r| r.failures);
         Ok(u32::from(MAX_FAILURES).saturating_sub(used).try_into().unwrap_or(0))
     }
 
-    /// Only this user's attempts; they are read anew for every request.
-    fn lock(&self, uid: u32) -> Result<PinLock> {
-        let Some(saved) = self.store.record(uid)? else {
+    /// Only the attempts at this PIN; they are read anew for every request.
+    fn lock(&self, slot: Slot) -> Result<PinLock> {
+        let Some(saved) = self.store.record(slot)? else {
             return Ok(PinLock::new(MAX_FAILURES.into(), FIRST_BLOCK_SECS, LONGEST_BLOCK_SECS));
         };
         let now = now()?;
@@ -253,7 +279,7 @@ impl Service {
         record.locked_until = record.locked_until.min(now.saturating_add(LONGEST_BLOCK_SECS));
         // Whoever answers the network time requests of the computer can move its clock.
         // The time since its start tells better when the block ends.
-        if let Some(end) = self.blocks.borrow().get(&uid) {
+        if let Some(end) = self.blocks.borrow().get(&slot) {
             let until = now + end.saturating_sub(since_boot()).as_secs();
             if record.locked_until.abs_diff(until) > CLOCK_TOLERANCE_SECS {
                 record.locked_until = until;
@@ -265,26 +291,26 @@ impl Service {
         // If the daemon died during the fifth attempt, the block begins only here.
         // Unless saved, it would begin anew with every request and never end.
         if lock.records().first() != Some(&saved) {
-            self.save(uid, &lock)?;
+            self.save(slot, &lock)?;
         }
         Ok(lock)
     }
 
-    fn unblock(&self, uid: u32) -> Result<()> {
-        self.blocks.borrow_mut().remove(&uid);
-        self.store.set_record(uid, None)
+    fn unblock(&self, slot: Slot) -> Result<()> {
+        self.blocks.borrow_mut().remove(&slot);
+        self.store.set_record(slot, None)
     }
 
-    fn save(&self, uid: u32, lock: &PinLock) -> Result<()> {
+    fn save(&self, slot: Slot, lock: &PinLock) -> Result<()> {
         let records = lock.records();
         let record = records.first();
         let left = record.map_or(0, |r| r.locked_until).saturating_sub(now()?);
         if left > 0 {
-            self.blocks.borrow_mut().insert(uid, since_boot() + Duration::from_secs(left));
+            self.blocks.borrow_mut().insert(slot, since_boot() + Duration::from_secs(left));
         } else {
-            self.blocks.borrow_mut().remove(&uid);
+            self.blocks.borrow_mut().remove(&slot);
         }
-        self.store.set_record(uid, record)
+        self.store.set_record(slot, record)
     }
 
     /// Connects per request, so a restarted TPM needs no special handling.

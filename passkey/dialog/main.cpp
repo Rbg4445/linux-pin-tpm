@@ -21,6 +21,7 @@ static const char *const CHOICES[][2] = {
     {"language", "system"}, // en, tr
     {"size", "normal"}, // large
     {"messages", "on"}, // off: none about wrong PINs
+    {"updates", "on"}, // off: never asks GitHub for a new version by itself
     {"leave", "slow"}, // fast: the PIN window goes at once after the right PIN
 };
 

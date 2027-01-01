@@ -2,7 +2,7 @@
 //! changes it, and turns its uses on and off; as `welcome`, a guide to the first
 //! PIN. The window is a program of its own, spoken to in lines of text.
 
-use crate::{Op, Pin, Reply, Request, Status, client};
+use crate::{Op, Pin, Reply, Request, Status, client, update};
 use std::{
     env, fs,
     io::{self, BufRead, BufReader, Write},
@@ -18,14 +18,19 @@ use std::{
 use zeroize::Zeroizing;
 
 enum Wish {
-    Change(Pin, Pin),
+    /// The administrator PIN if true, like the next ones.
+    Change(bool, Pin, Pin),
     First(Pin),
+    /// The first administrator PIN, after the normal one.
+    FirstAdmin(Pin, Pin),
     /// Ask for the PIN in this place, or no longer.
     Use(&'static str, bool),
     /// Delete the PIN, or allow attempts again. Root does that.
-    AsRoot(&'static str),
+    AsRoot(bool, &'static str),
     /// Forget the passkey with this ID.
     Forget(String),
+    /// Look for a newer release.
+    Update,
     /// Look for what weakens the PIN, and say it in Turkish or not.
     Check(bool),
 }
@@ -73,11 +78,17 @@ impl Settings<'_> {
             let Some(wish) = parse(&line) else {
                 break;
             };
-            let answer = if let Wish::Check(turkish) = wish {
-                self.check(turkish)
-            } else {
-                let (result, left) = self.fulfil(wish);
-                format!("{{\"result\":\"{result}\",\"left\":{left}}}\n")
+            let answer = match wish {
+                Wish::Check(turkish) => self.check(turkish),
+                // The number, nothing if this is the newest, "?" if that is not known.
+                Wish::Update => {
+                    let release = update::newer().map_or("?".into(), Option::unwrap_or_default);
+                    format!("{{\"update\":\"{release}\"}}\n")
+                }
+                wish => {
+                    let (result, left) = self.fulfil(wish);
+                    format!("{{\"result\":\"{result}\",\"left\":{left}}}\n")
+                }
             };
             if input.write_all((self.state() + &answer).as_bytes()).is_err() {
                 break;
@@ -93,19 +104,24 @@ fn parse(line: &str) -> Option<Wish> {
     let kind = words.next()?;
     let mut pin = || Pin::new(words.next()?.to_owned()).ok();
     let wish = match kind {
-        "change" => Wish::Change(pin()?, pin()?),
+        "change" => Wish::Change(false, pin()?, pin()?),
+        "admin-change" => Wish::Change(true, pin()?, pin()?),
         "first" => Wish::First(pin()?),
+        "admin-first" => Wish::FirstAdmin(pin()?, pin()?),
         "on" | "off" => {
             let place = words.next()?;
             Wish::Use(PLACES.into_iter().find(|p| *p == place)?, kind == "on")
         }
-        "remove" => Wish::AsRoot("remove"),
-        "reset" => Wish::AsRoot("reset"),
+        "remove" => Wish::AsRoot(false, "remove"),
+        "reset" => Wish::AsRoot(false, "reset"),
+        "admin-remove" => Wish::AsRoot(true, "remove"),
+        "admin-reset" => Wish::AsRoot(true, "reset"),
         "forget" => {
             let id = words.next()?;
             let hex = !id.is_empty() && id.bytes().all(|b| b.is_ascii_hexdigit());
             Wish::Forget(hex.then(|| id.to_owned())?)
         }
+        "update" => Wish::Update,
         "check" => Wish::Check(match words.next()? {
             "tr" => true,
             "en" => false,
@@ -117,8 +133,8 @@ fn parse(line: &str) -> Option<Wish> {
 }
 
 impl Settings<'_> {
-    fn ask(&self, op: Op, pin: Option<Pin>, new_pin: Option<Pin>) -> Option<Reply> {
-        let req = Request { op, uid: self.uid, pin, new_pin };
+    fn ask(&self, op: Op, admin: bool, pin: Option<Pin>, new_pin: Option<Pin>) -> Option<Reply> {
+        let req = Request { op, uid: self.uid, admin, pin, new_pin };
         // Setting a PIN waits for the disk.
         let seconds = if op == Op::SetPin { 30 } else { 5 };
         client::call(self.socket, &req, Duration::from_secs(seconds)).ok()
@@ -126,23 +142,26 @@ impl Settings<'_> {
 
     fn fulfil(&self, wish: Wish) -> (&'static str, u8) {
         match wish {
-            Wish::Change(old, new) => match self.ask(Op::SetPin, Some(old), Some(new)) {
-                Some(reply) => (name(reply.status), reply.attempts_left),
-                None => ("failed", 0),
-            },
+            Wish::Change(admin, old, new) => {
+                match self.ask(Op::SetPin, admin, Some(old), Some(new)) {
+                    Some(reply) => (name(reply.status), reply.attempts_left),
+                    None => ("failed", 0),
+                }
+            }
             // Root could also replace a PIN, but that would make the passkeys useless.
-            Wish::First(new) => match self.ask(Op::Status, None, None) {
-                Some(Reply { status: Status::NotEnrolled, .. }) => (self.first(&new), 0),
+            Wish::First(new) => match self.ask(Op::Status, false, None, None) {
+                Some(Reply { status: Status::NotEnrolled, .. }) => (self.first(None, &new), 0),
                 _ => ("failed", 0),
             },
+            Wish::FirstAdmin(normal, new) => self.first_admin(normal, &new),
             Wish::Use(place, on) => (self.switch(place, on), 0),
-            Wish::AsRoot(what) => (self.as_root(what), 0),
+            Wish::AsRoot(admin, what) => (self.as_root(admin, what), 0),
             Wish::Forget(id) => {
                 let mut program = Command::new(self.passkey);
                 let done = program.args(["--delete", &id]).stdin(Stdio::null()).status();
                 (if done.is_ok_and(|s| s.success()) { "ok" } else { "failed" }, 0)
             }
-            Wish::Check(_) => unreachable!("answered before"),
+            Wish::Check(_) | Wish::Update => unreachable!("answered before"),
         }
     }
 }
@@ -154,13 +173,36 @@ fn name(status: Status) -> &'static str {
         Status::WeakPin => "weak",
         Status::Blocked | Status::TpmLocked => "blocked",
         Status::WrongTpm => "tpm",
+        Status::SamePin => "same",
         _ => "failed",
     }
 }
 
 impl Settings<'_> {
-    /// The first PIN needs root, and so the password: polkit asks for it.
-    fn first(&self, pin: &Pin) -> &'static str {
+    /// The daemon checks all of this again. Here it only saves the user from typing the
+    /// password for nothing, and tells what is wrong.
+    fn first_admin(&self, normal: Pin, new: &Pin) -> (&'static str, u8) {
+        if !matches!(
+            self.ask(Op::Status, true, None, None),
+            Some(Reply { status: Status::NotEnrolled, .. })
+        ) {
+            return ("failed", 0);
+        }
+        if normal.matches(new) {
+            return ("same", 0);
+        }
+        match self.ask(Op::Verify, false, Some(normal.clone()), None) {
+            Some(Reply { status: Status::Ok, attempts_left }) => {
+                (self.first(Some(&normal), new), attempts_left)
+            }
+            Some(reply) => (name(reply.status), reply.attempts_left),
+            None => ("failed", 0),
+        }
+    }
+
+    /// The first PIN needs root, and so the password: polkit asks for it. With `normal`
+    /// it is the first administrator PIN.
+    fn first(&self, normal: Option<&Pin>, pin: &Pin) -> &'static str {
         if pin.is_weak() {
             return "weak";
         }
@@ -169,12 +211,15 @@ impl Settings<'_> {
             let mut child = Command::new(self.pkexec)
                 .arg(self.own)
                 .args(["set-pin", "--stdin", "--uid", &self.uid.to_string()])
+                .args(normal.map(|_| "--admin"))
                 .stdin(OwnedFd::from(stdin))
                 .stdout(Stdio::null())
                 .spawn()?;
-            let mut line = Zeroizing::new(Vec::with_capacity(16));
-            line.extend_from_slice(pin.as_bytes());
-            line.push(b'\n');
+            let mut line = Zeroizing::new(Vec::with_capacity(32));
+            for pin in normal.into_iter().chain([pin]) {
+                line.extend_from_slice(pin.as_bytes());
+                line.push(b'\n');
+            }
             // Fails if it was refused at once; the exit code tells.
             let _ = ours.write_all(&line);
             Ok(child.wait()?.code())
@@ -187,10 +232,11 @@ impl Settings<'_> {
         }
     }
 
-    fn as_root(&self, what: &str) -> &'static str {
+    fn as_root(&self, admin: bool, what: &str) -> &'static str {
         let done = Command::new(self.pkexec)
             .arg(self.own)
             .args([what, "--uid", &self.uid.to_string()])
+            .args(admin.then_some("--admin"))
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .status();
@@ -264,12 +310,13 @@ impl Settings<'_> {
     /// words go in, so nothing needs escaping.
     fn state(&self) -> String {
         let (uid, guide) = (self.uid, self.guide);
-        let (pin, left) = match self.ask(Op::Status, None, None) {
+        let about = |admin| match self.ask(Op::Status, admin, None, None) {
             Some(Reply { status: Status::Ok, attempts_left }) => ("set", attempts_left),
             Some(Reply { status: Status::Blocked, .. }) => ("blocked", 0),
             Some(Reply { status: Status::NotEnrolled, .. }) => ("none", 0),
             _ => ("unknown", 0),
         };
+        let ((pin, left), (second, second_left)) = (about(false), about(true));
         let uses: Vec<String> =
             PLACES.into_iter().filter(|p| in_use(p)).map(|p| format!("\"{p}\"")).collect();
         let uses = uses.join(",");
@@ -277,7 +324,7 @@ impl Settings<'_> {
         let gnome = is_gnome(&env::var("XDG_CURRENT_DESKTOP").unwrap_or_default());
         let (version, passkeys) = (env!("CARGO_PKG_VERSION"), self.passkeys());
         format!(
-            "{{\"state\":{{\"version\":\"{version}\",\"passkeys\":{passkeys},\"pin\":\"{pin}\",\"left\":{left},\"uid\":{uid},\"uses\":[{uses}],\"switches\":{switches},\"gnome\":{gnome},\"guide\":{guide}}}}}\n"
+            "{{\"state\":{{\"version\":\"{version}\",\"passkeys\":{passkeys},\"pin\":\"{pin}\",\"left\":{left},\"second\":\"{second}\",\"secondLeft\":{second_left},\"uid\":{uid},\"uses\":[{uses}],\"switches\":{switches},\"gnome\":{gnome},\"guide\":{guide}}}}}\n"
         )
     }
 }
@@ -345,8 +392,12 @@ mod tests {
         assert!(matches!(parse("on kde\n"), Some(Wish::Use("kde", true))));
         assert!(matches!(parse("off gnome\n"), Some(Wish::Use("gnome", false))));
         assert!(matches!(parse("off passkey\n"), Some(Wish::Use("passkey", false))));
-        assert!(matches!(parse("remove\n"), Some(Wish::AsRoot("remove"))));
-        assert!(matches!(parse("reset\n"), Some(Wish::AsRoot("reset"))));
+        assert!(matches!(parse("remove\n"), Some(Wish::AsRoot(false, "remove"))));
+        assert!(matches!(parse("reset\n"), Some(Wish::AsRoot(false, "reset"))));
+        assert!(matches!(parse("admin-first 493817 580264\n"), Some(Wish::FirstAdmin(..))));
+        assert!(matches!(parse("admin-change 493817 580264\n"), Some(Wish::Change(true, ..))));
+        assert!(matches!(parse("admin-remove\n"), Some(Wish::AsRoot(true, "remove"))));
+        assert!(matches!(parse("update\n"), Some(Wish::Update)));
         assert!(matches!(parse("check tr\n"), Some(Wish::Check(true))));
         assert!(matches!(parse("forget 0aF9\n"), Some(Wish::Forget(id)) if id == "0aF9"));
         for line in [
@@ -362,9 +413,13 @@ mod tests {
             "first 12\n",
             "first 49381x\n",
             "remove 0\n",
+            "admin-first 493817\n",
+            "admin-remove 0\n",
+            "admin\n",
             "reset --uid 0\n",
             "check\n",
             "check de\n",
+            "update now\n",
             "forget\n",
             "forget \n",
             "forget --data\n",

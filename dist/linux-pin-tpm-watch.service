@@ -1,5 +1,5 @@
 [Unit]
-Description=Messages about wrong PINs (linux-pin-tpm)
+Description=Messages about wrong PINs and new versions (linux-pin-tpm)
 PartOf=graphical-session.target
 After=graphical-session.target
 

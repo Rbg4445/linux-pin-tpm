@@ -1,12 +1,28 @@
-//! Per-user files: `<uid>.pinkey`, `<uid>.fails` and `<uid>.wrong`.
+//! Per-user files: `<uid>.pinkey`, `<uid>.fails` and `<uid>.wrong`, and for the
+//! administrator PIN `<uid>.admin.pinkey` and `<uid>.admin.fails`.
 
 use crate::{Error, KeyBlob, Result, notice::WrongPins, pinlock::Record};
 use std::{
+    fmt,
     fs::{self, DirBuilder, File, OpenOptions},
     io::{self, Write},
     os::unix::fs::{DirBuilderExt, OpenOptionsExt, PermissionsExt},
     path::PathBuf,
 };
+
+/// One of the PINs of a user. Each has a key and failed attempts of its own.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub(crate) struct Slot {
+    pub uid: u32,
+    /// The one that only counts for becoming administrator.
+    pub admin: bool,
+}
+
+impl fmt::Display for Slot {
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        write!(f, "{}{}", self.uid, if self.admin { ".admin" } else { "" })
+    }
+}
 
 #[derive(Clone)]
 pub(crate) struct Store {
@@ -30,8 +46,8 @@ impl Store {
         Ok(Store { dir })
     }
 
-    pub fn key(&self, uid: u32) -> Result<Option<KeyBlob>> {
-        match self.read(&format!("{uid}.pinkey"))? {
+    pub fn key(&self, slot: Slot) -> Result<Option<KeyBlob>> {
+        match self.read(&format!("{slot}.pinkey"))? {
             Some(data) => Ok(Some(KeyBlob::from_bytes(&data)?)),
             None => Ok(None),
         }
@@ -42,19 +58,19 @@ impl Store {
         self.dir.join(format!("{uid}.pinkey")).exists()
     }
 
-    pub fn set_key(&self, uid: u32, key: &KeyBlob) -> Result<()> {
-        self.write(&format!("{uid}.pinkey"), &key.to_bytes(), true)
+    pub fn set_key(&self, slot: Slot, key: &KeyBlob) -> Result<()> {
+        self.write(&format!("{slot}.pinkey"), &key.to_bytes(), true)
     }
 
     /// An unreadable record is an error, never a clean one.
-    pub fn record(&self, uid: u32) -> Result<Option<Record>> {
-        let Some(data) = self.read(&format!("{uid}.fails"))? else {
+    pub fn record(&self, slot: Slot) -> Result<Option<Record>> {
+        let Some(data) = self.read(&format!("{slot}.fails"))? else {
             return Ok(None);
         };
         let data: [u8; 16] = data.try_into().map_err(|_| Error::BadKeyFile)?;
         let part = |i: usize| u32::from_be_bytes(std::array::from_fn(|b| data[i + b]));
         Ok(Some(Record {
-            uid,
+            uid: slot.uid,
             failures: part(0),
             lockouts: part(4),
             locked_until: u64::from(part(8)) << 32 | u64::from(part(12)),
@@ -65,14 +81,14 @@ impl Store {
     /// busy disk it can take longer than a login may wait.
     /// The count still survives a crash of the daemon. After a power cut an
     /// older count may return, but the TPM's own counter is persistent.
-    pub fn set_record(&self, uid: u32, record: Option<&Record>) -> Result<()> {
+    pub fn set_record(&self, slot: Slot, record: Option<&Record>) -> Result<()> {
         let Some(r) = record else {
-            return self.delete(&format!("{uid}.fails"));
+            return self.delete(&format!("{slot}.fails"));
         };
         let mut data = [r.failures.to_be_bytes(), r.lockouts.to_be_bytes()].concat();
         data.extend(r.locked_until.to_be_bytes());
         let begins = r.failures == 0 && r.locked_until > 0;
-        self.write(&format!("{uid}.fails"), &data, begins)
+        self.write(&format!("{slot}.fails"), &data, begins)
     }
 
     /// Only for a message to the user, so an unreadable file counts as none.
@@ -90,12 +106,20 @@ impl Store {
         }
     }
 
-    /// Forgets the user. The key goes first: without it the rest is harmless.
-    pub fn remove(&self, uid: u32) -> Result<()> {
-        self.delete(&format!("{uid}.pinkey"))?;
+    /// Forgets the PIN, and with the normal one the whole user. The key goes first:
+    /// without it the rest is harmless.
+    pub fn remove(&self, slot: Slot) -> Result<()> {
+        let Slot { uid, admin } = slot;
+        self.delete(&format!("{slot}.pinkey"))?;
+        if !admin {
+            self.delete(&format!("{uid}.admin.pinkey"))?;
+        }
         File::open(&self.dir)?.sync_all()?;
-        self.delete(&format!("{uid}.wrong"))?;
-        self.delete(&format!("{uid}.fails"))
+        if !admin {
+            self.delete(&format!("{uid}.wrong"))?;
+            self.delete(&format!("{uid}.admin.fails"))?;
+        }
+        self.delete(&format!("{slot}.fails"))
     }
 
     fn delete(&self, name: &str) -> Result<()> {

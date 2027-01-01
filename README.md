@@ -117,9 +117,10 @@ then run in it:
 With Qt 6 and its development files, `install` ends with a short guide that asks for
 your first PIN. Without them the terminal asks.
 
-"PinGuin" in the application menu has the settings: change or delete the PIN, a switch
+"PinGuin" in the application menu has the settings: change or delete the PIN, a second
+PIN only for `sudo` and administrator windows, a switch
 for each place that asks for it, the list of your passkeys, the security check,
-and colours, language, size and messages.
+and colours, language, size and messages. It also tells you when a new version is out.
 
 | The guide after installing | A switch for each place where the PIN works |
 |---|---|

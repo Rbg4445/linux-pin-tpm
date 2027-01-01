@@ -62,9 +62,16 @@ and a second factor that the PIN skips. It changes nothing and cannot find malwa
 - **One PIN for `sudo` and websites.** Such malware can also change how the passkey
   window is started and read the PIN you type for a website. If you use the PIN for
   `sudo`, it can then become `root`. The window for PIN settings can be imitated in
-  the same way. To avoid that, use the PIN for only one of the
-  two: `./setup.sh disable sudo`. All of this is also true for the administrator
-  windows (`admin`).
+  the same way. All of this is also true for the administrator windows (`admin`).
+  To avoid that, set an administrator PIN in the settings of PinGuin: then only that
+  one counts there, and the normal PIN no longer does. It does not help if the malware
+  sees you type that one too, for example in a terminal. Changing one of the two later
+  to the same digits as the other is not noticed. Or use the PIN for only one of them:
+  `./setup.sh disable sudo`.
+- **The question for new versions.** Once a day `linux-pin-tpm-watch` asks GitHub for the
+  number of the newest release, and only shows a message. GitHub learns the address of
+  your computer and that someone there uses PinGuin. The switch is under About in the
+  settings. The daemon and the PAM module never use the network.
 - **After a break-in, a new password is not enough.** The PIN stays valid. Also run
   `sudo linux-pin-tpm remove --uid NUMBER` for every account, and remove its passkeys
   and SSH keys from the websites and servers. That matters most: who was `root` and

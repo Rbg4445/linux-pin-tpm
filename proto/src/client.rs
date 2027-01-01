@@ -86,7 +86,7 @@ mod tests {
         let _ = std::fs::remove_file(&path);
         let listener = UnixListener::bind(&path).unwrap(); // never accepts
         rustix::net::listen(&listener, 1).unwrap(); // a short queue
-        let req = Request { op: Op::Status, uid: 1, pin: None, new_pin: None };
+        let req = Request { op: Op::Status, uid: 1, admin: false, pin: None, new_pin: None };
         let begin = Instant::now();
         let mut open = Vec::new();
         let full = (0..50).any(|_| {

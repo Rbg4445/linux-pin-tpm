@@ -160,6 +160,13 @@ disk 'crypt ext4\\n'
 setup enable sudo || fail "enable: $(cat /run/out)"
 checks || fail "check with sudo alone: $(cat /run/out)"
 ! checks PASSKEYS=0 && grep -q 'same PIN' /run/out || fail "check misses one PIN for both: $(cat /run/out)"
+mkdir -p /usr/local/bin
+for code in 0 2; do
+    printf '#!/bin/sh\n[ "$1 $2" = "status --admin" ] && exit %s\n' $code >/usr/local/bin/linux-pin-tpm
+    chmod 755 /usr/local/bin/linux-pin-tpm
+    checks PASSKEYS=0 || fail "check does not know the administrator PIN: $(cat /run/out)"
+done
+rm /usr/local/bin/linux-pin-tpm
 sed -i '$a auth required pam_u2f.so' $PAM/sudo
 ! checks && grep -q 'skips pam_u2f.so' /run/out || fail "check misses a second factor: $(cat /run/out)"
 sed -i '$d' $PAM/sudo

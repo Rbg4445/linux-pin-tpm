@@ -10,16 +10,20 @@ Window {
     id: win
 
     property string page: "" // welcome, home, change, first, waiting, forgot, forget
-    property string section: "pin" // of the page "home": pin, uses, passkeys, safety, look, about
-    property var state: ({ pin: "unknown", left: 0, uses: [], switches: false, gnome: false, uid: 0, guide: false, version: "", passkeys: [] })
+    property string section: "pin" // of the page "home": pin, admin, uses, passkeys, safety, look, about
+    property var state: ({ pin: "unknown", left: 0, second: "unknown", secondLeft: 0, uses: [], switches: false, gnome: false, uid: 0, guide: false, version: "", passkeys: [] })
     property string busy // the place that is being turned on or off, or another wish
     property var chosen: ({ id: "", site: "", name: "" }) // the passkey to delete
     property var findings: null // what the check said, one text for each point
+    property var newest: null // the release that is newer than this one, "" if none is, "?" if not known
     property string note
     property bool good: false
     readonly property bool guide: state.guide
     // Set up for websites only; this computer does not ask for the PIN.
     readonly property bool sitesOnly: state.uses.length === 1 && state.uses[0] === "passkey"
+    // The pages to set, change and delete a PIN are about the administrator PIN.
+    readonly property bool second: !guide && section === "admin"
+    readonly property bool needsOld: shown === "change" || (shown === "first" && second)
     readonly property bool form: page === "change" || page === "first"
     readonly property string shown: page === "waiting" ? returnTo : page
 
@@ -40,16 +44,16 @@ Window {
         note = ""
         for (const field of [oldPin, newPin, again]) field.clear()
         page = name
-        if (name === "change") oldPin.take(); else if (name === "first") newPin.take(); else keys.forceActiveFocus()
+        if (needsOld) oldPin.take(); else if (form) newPin.take(); else keys.forceActiveFocus()
     }
-    readonly property bool ready: (page === "first" || oldPin.complete) && newPin.complete && again.complete
+    readonly property bool ready: (!needsOld || oldPin.complete) && newPin.complete && again.complete
     function submit() {
         if (!form || !ready) return
         if (newPin.text !== again.text) {
             fail(theme.say("The two new PINs differ.", "Yeni PIN'ler aynı değil."), again)
             return
         }
-        const text = page === "first" ? "first " + newPin.text : "change " + oldPin.text + " " + newPin.text
+        const text = (second ? "admin-" : "") + page + " " + (needsOld ? oldPin.text + " " : "") + newPin.text
         returnTo = page
         note = ""
         page = "waiting"
@@ -66,7 +70,12 @@ Window {
         busy = "check"
         bridge.answer = theme.turkish ? "check tr" : "check en"
     }
-    // One of: reset, remove, forget.
+    function look() {
+        if (busy !== "") return
+        busy = "update"
+        bridge.answer = "update"
+    }
+    // One of: reset, remove, admin-reset, admin-remove, forget.
     function wish(name: string) {
         if (busy !== "") return
         note = ""
@@ -80,6 +89,8 @@ Window {
         good = result === "ok"
         note = result === "cancelled" ? theme.say("Not allowed, so nothing was changed.", "İzin verilmedi, hiçbir şey değişmedi.")
             : !good ? theme.say("That did not work. Nothing was changed.", "Olmadı. Hiçbir şey değişmedi.")
+            : what === "admin-reset" ? theme.say("You can use your administrator PIN again.", "Yönetici PIN'ini yeniden kullanabilirsin.")
+            : what === "admin-remove" ? theme.say("Deleted. The normal PIN also works for sudo again.", "Silindi. sudo'da yine normal PIN geçerli.")
             : what === "reset" ? theme.say("You can use your PIN again.", "PIN'ini yeniden kullanabilirsin.")
             : what === "remove" ? theme.say("Your PIN is deleted. Your password works as always.", "PIN'in silindi. Şifren her zamanki gibi çalışıyor.")
             : theme.say("Deleted here. Remove it from your account on the website too.", "Buradan silindi. Sitedeki hesabından da kaldır.")
@@ -111,17 +122,23 @@ Window {
             if (page === "") open(state.guide ? "welcome" : "home")
             return
         }
+        if (message.update !== undefined) {
+            busy = ""
+            newest = message.update
+            return
+        }
         if (message.check) {
             busy = ""
             findings = message.check
             return
         }
-        if (["reset", "remove", "forget"].includes(busy)) { granted(message.result); return }
+        if (["reset", "remove", "admin-reset", "admin-remove", "forget"].includes(busy)) { granted(message.result); return }
         if (busy !== "") { flipped(message.result); return }
         const left = message.left
         const problem = {
-            wrong: theme.say("The current PIN is wrong. " + left + (left === 1 ? " attempt left." : " attempts left."),
-                       "Şu anki PIN yanlış. " + left + " deneme hakkın kaldı."),
+            wrong: theme.say((returnTo === "first" ? "The normal PIN is wrong. " : "The current PIN is wrong. ") + left + (left === 1 ? " attempt left." : " attempts left."),
+                       (returnTo === "first" ? "Normal PIN yanlış. " : "Şu anki PIN yanlış. ") + left + " deneme hakkın kaldı."),
+            same: theme.say("It must differ from your normal PIN.", "Normal PIN'inden farklı olmalı."),
             weak: theme.say("That PIN is too easy to guess, such as 123456 or a date.",
                       "Bu PIN kolay tahmin edilir. 123456 veya tarih gibi PIN'ler olmaz."),
             blocked: theme.say("Too many wrong PINs. Try again later.", "Çok fazla yanlış PIN girildi. Daha sonra yeniden dene."),
@@ -133,11 +150,12 @@ Window {
         if (message.result === "ok") {
             open("home")
             good = true
-            note = guide ? "" : theme.say("Your new PIN works from now on.", "Yeni PIN'in artık geçerli.")
+            note = guide ? "" : second ? theme.say("sudo and administrator windows now ask for it.", "sudo ve yönetici pencereleri artık bunu ister.")
+                : theme.say("Your new PIN works from now on.", "Yeni PIN'in artık geçerli.")
         } else if (message.result === "wrong") {
             page = returnTo
             fail(problem, oldPin)
-        } else if (message.result === "weak") {
+        } else if (message.result === "weak" || message.result === "same") {
             page = returnTo
             again.clear()
             fail(problem, newPin)
@@ -173,10 +191,11 @@ Window {
     Column {
         visible: !win.guide
         enabled: win.busy === "" && win.page !== "waiting"
-        x: 14; y: 40; width: 186; spacing: 4
+        x: 14; y: 30; width: 186; spacing: 3
         Repeater {
             model: [
                 ["pin", "PIN"],
+                ["admin", theme.say("Administrator PIN", "Yönetici PIN'i")],
                 ["uses", theme.say("Where it works", "Geçerli yerler")],
                 ["passkeys", theme.say("Passkeys", "Passkey'ler")],
                 ["safety", theme.say("Security check", "Güvenlik denetimi")],
@@ -187,7 +206,7 @@ Window {
                 id: entry
                 required property var modelData
                 readonly property bool on: modelData[0] === win.section
-                width: parent.width; height: 36; radius: 6
+                width: parent.width; height: 34; radius: 6
                 color: on ? Qt.alpha(theme.blue, theme.dark ? 0.35 : 0.14) : hovered.hovered ? Qt.alpha(theme.ink, 0.06) : "transparent"
                 border.width: activeFocus ? 2 : 0; border.color: theme.ink
                 activeFocusOnTab: true
@@ -219,11 +238,18 @@ Window {
                  theme.say("This cannot be undone.", "Bu geri alınamaz.")],
         welcome: [sitesOnly ? theme.say("Sign in to websites with a PIN", "Sitelere PIN ile gir")
                             : theme.say("Use a PIN on this computer", "Bu bilgisayarda PIN kullan"), ""],
-        first: [theme.say("Choose your PIN", "PIN'ini belirle"),
+        admin: [theme.say("Administrator PIN", "Yönetici PIN'i"),
+                state.second === "set" ? theme.say("On. Attempts left: " + state.secondLeft, "Açık. Kalan deneme hakkı: " + state.secondLeft)
+                : state.second === "blocked" ? theme.say("Blocked for now after wrong PINs. Use your password.", "Yanlış PIN'ler yüzünden şimdilik engelli. Şifreni kullan.")
+                : theme.say("A second PIN, only for sudo and administrator windows.", "Yalnızca sudo ve yönetici pencereleri için ikinci bir PIN.")],
+        first: second ? [theme.say("Choose an administrator PIN", "Yönetici PIN'ini belirle"),
+                         theme.say("It must differ from your normal PIN.", "Normal PIN'inden farklı olmalı.")]
+            : [theme.say("Choose your PIN", "PIN'ini belirle"),
                 theme.say("It works only on this computer.", "Yalnızca bu bilgisayarda geçerlidir.")],
-        change: [theme.say("Change your PIN", "PIN'ini değiştir"),
-                 theme.say("Your passkeys keep working.", "Passkey'lerin çalışmaya devam eder.")],
-        forgot: [theme.say("Delete your PIN?", "PIN'in silinsin mi?"),
+        change: second ? [theme.say("Change the administrator PIN", "Yönetici PIN'ini değiştir"), theme.say("Your normal PIN stays as it is.", "Normal PIN'in aynı kalır.")]
+            : [theme.say("Change your PIN", "PIN'ini değiştir"), theme.say("Your passkeys keep working.", "Passkey'lerin çalışmaya devam eder.")],
+        forgot: second ? [theme.say("Delete the administrator PIN?", "Yönetici PIN'i silinsin mi?"), theme.say("You can set a new one at any time.", "İstediğin zaman yenisini belirleyebilirsin.")]
+            : [theme.say("Delete your PIN?", "PIN'in silinsin mi?"),
                  theme.say("This cannot be undone. A forgotten PIN cannot be recovered either.",
                           "Bu geri alınamaz. Unutulan bir PIN de kurtarılamaz.")],
         set: [guide ? theme.say("Your PIN is ready", "PIN'in hazır") : theme.say("Your PIN is on", "PIN'in açık"),
@@ -291,6 +317,43 @@ Window {
                 look: theme; width: parent.width; topPadding: 16; wrapMode: Text.WordWrap; font.pixelSize: 13; color: theme.dim
                 text: theme.say("5 wrong PINs in a row block the PIN for 5 minutes, then for longer each time. Your password is never blocked by that.",
                                "Art arda 5 yanlış PIN, PIN'i 5 dakika engeller, her seferinde süre uzar. Şifren bundan hiç etkilenmez.")
+            }
+        }
+
+        Column {
+            visible: win.page === "home" && win.second
+            y: 84; width: parent.width
+            Setting {
+                look: theme; visible: win.state.second === "set"
+                name: theme.say("Change administrator PIN", "Yönetici PIN'ini değiştir"); about: theme.say("Choose one unlike your normal PIN.", "Normal PIN'ine benzemeyen bir PIN seç.")
+                Btn { look: theme; enabled: win.busy === ""; text: theme.say("Change", "Değiştir"); onClicked: win.open("change") }
+            }
+            Setting {
+                look: theme; visible: win.state.second === "blocked" || (win.state.second === "set" && win.state.secondLeft < 5)
+                name: theme.say("Allow all attempts again", "Denemelere yeniden izin ver"); about: theme.say("You confirm it with your password.", "Şifrenle onaylarsın.")
+                Btn { look: theme; enabled: win.busy === ""; text: theme.say("Allow", "İzin ver"); onClicked: win.wish("admin-reset") }
+            }
+            Setting {
+                look: theme; visible: win.state.second === "set" || win.state.second === "blocked"
+                name: theme.say("Delete administrator PIN", "Yönetici PIN'ini sil"); about: theme.say("The normal PIN then counts everywhere again.", "O zaman normal PIN yine her yerde geçerli olur.")
+                Btn { look: theme; enabled: win.busy === ""; text: theme.say("Delete…", "Sil…"); onClicked: win.open("forgot") }
+            }
+            Label {
+                visible: win.state.second !== "set" || win.state.secondLeft === 5
+                look: theme; width: parent.width; topPadding: win.state.second === "none" ? 0 : 16; wrapMode: Text.WordWrap; lineHeight: 1.1
+                text: win.state.second === "unknown" ? theme.say("The PIN service does not answer, or is older than this window.", "PIN servisi yanıt vermiyor ya da bu pencereden eski.")
+                    : win.state.pin === "none" ? theme.say("Set your normal PIN first.", "Önce normal PIN'ini belirle.")
+                    : win.state.second === "none"
+                    ? theme.say("Once it is set, your normal PIN only opens the lock screen and your passkeys. Someone who sees you type it there cannot become administrator with it.",
+                               "Belirleyince normal PIN'in yalnızca kilit ekranını ve passkey'lerini açar. Onu orada yazarken gören biri bununla yönetici olamaz.")
+                    : theme.say("Your normal PIN opens the lock screen and your passkeys, and nothing more. Someone who sees you type it there cannot become administrator with it.",
+                               "Normal PIN'in kilit ekranını ve passkey'lerini açar, fazlasını açmaz. Onu orada yazarken gören biri bununla yönetici olamaz.")
+            }
+            Label {
+                look: theme; width: parent.width; topPadding: 12; wrapMode: Text.WordWrap; font.pixelSize: 13; color: theme.dim
+                visible: !win.state.uses.includes("sudo") && !win.state.uses.includes("admin")
+                text: theme.say("It matters once sudo or administrator windows take a PIN. You turn that on under \"Where it works\".",
+                               "sudo ya da yönetici pencereleri PIN kabul edince işe yarar. Onu \"Geçerli yerler\" bölümünden açarsın.")
             }
         }
 
@@ -405,8 +468,26 @@ Window {
             visible: win.page === "home" && !win.guide && win.section === "about"
             y: 76; width: parent.width
             Setting {
-                look: theme; name: theme.say("New versions", "Yeni sürümler"); about: "github.com/Rbg4445/linux-pin-tpm"
-                Btn { look: theme; text: theme.say("Open", "Aç"); onClicked: Qt.openUrlExternally("https://github.com/Rbg4445/linux-pin-tpm/releases") }
+                look: theme
+                readonly property bool found: !["", "?", null].includes(win.newest)
+                name: win.busy === "update" ? theme.say("Please wait…", "Bekle…")
+                    : found ? theme.say("PinGuin " + win.newest + " is out", "PinGuin " + win.newest + " çıktı")
+                    : win.newest === "" ? theme.say("This is the newest version", "En yeni sürüm bu")
+                    : win.newest === "?" ? theme.say("GitHub could not be asked", "GitHub'a sorulamadı") : theme.say("New versions", "Yeni sürümler")
+                about: found ? theme.say("The page says how to update.", "Nasıl güncelleneceği sayfada yazıyor.") : "github.com/Rbg4445/linux-pin-tpm"
+                Btn {
+                    look: theme; enabled: win.busy === ""
+                    text: parent.parent.found ? theme.say("Open", "Aç") : theme.say("Look", "Bak")
+                    onClicked: parent.parent.found ? Qt.openUrlExternally("https://github.com/Rbg4445/linux-pin-tpm/releases/latest") : win.look()
+                }
+            }
+            Setting {
+                look: theme; name: theme.say("Tell me about new versions", "Yeni sürüm çıkınca haber ver")
+                about: theme.say("Asks GitHub once a day. Installs nothing.", "Günde bir kez GitHub'a sorar. Hiçbir şey kurmaz.")
+                Toggle {
+                    look: theme; name: theme.say("Tell me about new versions", "Yeni sürüm çıkınca haber ver"); on: choices.updates !== "off"
+                    onClicked: choices.updates = on ? "off" : "on"
+                }
             }
             Setting {
                 look: theme; name: theme.say("What the PIN protects, and what not", "PIN neyi korur, neyi korumaz"); about: "SECURITY.md"
@@ -417,7 +498,7 @@ Window {
             }
             Setting {
                 look: theme; name: theme.say("Something does not work?", "Bir şey çalışmıyor mu?"); about: theme.say("Describe it on GitHub", "GitHub'da anlat")
-                Btn { look: theme; text: theme.say("Report", "Bildir"); onClicked: Qt.openUrlExternally("https://github.com/Rbg4445/linux-pin-tpm/issues") }
+                Btn { look: theme; text: theme.say("Report", "Bildir"); onClicked: Qt.openUrlExternally("https://github.com/Rbg4445/linux-pin-tpm/issues/new/choose") }
             }
             Label {
                 look: theme; width: parent.width; topPadding: 16; bottomPadding: 8; wrapMode: Text.WordWrap; font.pixelSize: 13; color: theme.dim
@@ -440,7 +521,7 @@ Window {
 
         // Below whatever the section shows.
         Label {
-            visible: !win.guide && ["pin", "passkeys"].includes(win.section) && ["home", "forget", "forgot"].includes(win.page)
+            visible: !win.guide && ["pin", "admin", "passkeys"].includes(win.section) && ["home", "forget", "forgot"].includes(win.page)
             look: theme; y: 332; width: parent.width; wrapMode: Text.WordWrap; font.bold: true
             color: win.busy !== "" ? theme.dim : win.good ? theme.good : theme.bad
             text: win.busy === "forget" ? "" : win.busy !== "" ? theme.say("Confirm in the window that opens.", "Açılan pencerede onayla.") : win.note
@@ -495,7 +576,8 @@ Window {
             y: 72; width: parent.width; spacing: 14
             PinField {
                 id: oldPin
-                look: theme; width: parent.width; visible: win.shown === "change"; label: theme.say("Current PIN", "Şu anki PIN")
+                look: theme; width: parent.width; visible: win.needsOld
+                label: win.shown === "first" ? theme.say("Your normal PIN", "Normal PIN'in") : theme.say("Current PIN", "Şu anki PIN")
                 onEdited: win.note = ""; onAccepted: win.submit(); onCancelled: win.back()
             }
             PinField {
@@ -522,13 +604,18 @@ Window {
             visible: win.page === "forgot"
             y: 92; width: parent.width; spacing: 16
             Label {
+                visible: !win.second
                 look: theme; width: parent.width; wrapMode: Text.WordWrap; color: theme.warn; font.bold: true
                 text: theme.say("Passkeys on this computer stop working for good. First make sure you can sign in to those websites another way.",
                                "Bu bilgisayardaki passkey'ler kalıcı olarak çalışmaz olur. Önce o sitelere başka bir yolla girebildiğinden emin ol.")
             }
             Label {
                 look: theme; width: parent.width; wrapMode: Text.WordWrap
-                text: theme.say("You confirm this in the next window. Afterwards you can choose a new PIN.", "Bunu sonraki pencerede onaylarsın. Ardından yeni bir PIN belirleyebilirsin.")
+                text: win.second ? theme.say("After that the normal PIN counts for sudo and administrator windows again. You confirm this in the next window.",
+                                             "Bundan sonra sudo ve yönetici pencerelerinde yine normal PIN geçerli olur. Bunu sonraki pencerede onaylarsın.")
+                    : win.state.second === "set" || win.state.second === "blocked"
+                    ? theme.say("The administrator PIN goes with it. You confirm this in the next window.", "Yönetici PIN'i de onunla birlikte silinir. Bunu sonraki pencerede onaylarsın.")
+                    : theme.say("You confirm this in the next window. Afterwards you can choose a new PIN.", "Bunu sonraki pencerede onaylarsın. Ardından yeni bir PIN belirleyebilirsin.")
             }
         }
     }
@@ -547,8 +634,9 @@ Window {
             id: next
             readonly property string job: win.form || win.page === "waiting" ? "save"
                 : win.page === "welcome" ? (win.state.pin === "none" ? "first" : "home")
-                : win.page === "forgot" ? "remove" : win.page === "forget" ? "forget"
+                : win.page === "forgot" ? (win.second ? "admin-remove" : "remove") : win.page === "forget" ? "forget"
                 : win.page !== "home" ? "" : !win.guide && win.section === "safety" ? "check"
+                : win.second && win.state.second === "none" && win.state.pin === "set" ? "first"
                 : !win.guide && (win.section !== "pin" || win.state.pin !== "none") ? "close" : win.guide && win.state.pin !== "none" ? "close"
                 : win.state.pin === "none" ? "first" : "close"
             look: theme; primary: true; visible: job !== ""
@@ -557,10 +645,10 @@ Window {
                 save: theme.say("Save", "Kaydet"), close: theme.say("OK", "Tamam"),
                 first: win.page === "welcome" ? theme.say("Continue", "Devam") : theme.say("Set a PIN", "PIN belirle"),
                 home: theme.say("Continue", "Devam"), check: theme.say("Check again", "Yeniden denetle"),
-                remove: theme.say("Delete PIN", "PIN'i sil"), forget: theme.say("Delete passkey", "Passkey'i sil")
+                remove: theme.say("Delete PIN", "PIN'i sil"), "admin-remove": theme.say("Delete PIN", "PIN'i sil"), forget: theme.say("Delete passkey", "Passkey'i sil")
             })[job] ?? ""
             onClicked: if (job === "save") win.submit(); else if (job === "close") Qt.quit()
-                else if (job === "check") win.check(); else if (job === "remove" || job === "forget") win.wish(job); else win.open(job)
+                else if (job === "check") win.check(); else if (job === "remove" || job === "admin-remove" || job === "forget") win.wish(job); else win.open(job)
         }
     }
 }

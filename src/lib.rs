@@ -17,6 +17,7 @@ mod service;
 pub mod settings;
 mod store;
 mod turns;
+pub mod update;
 
 pub use blob::{KeyBlob, Passkey};
 pub use engine::{Engine, LockoutStatus, TpmSource};

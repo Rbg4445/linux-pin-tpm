@@ -110,9 +110,10 @@ komutlarıyla birlikte. TPM 2.0 gerekir. Paket kendiliğinden hiçbir şeyi açm
 Qt 6 ve geliştirme dosyaları varsa kurulum, ilk PIN'inizi belirleten kısa bir
 rehberle biter. Qt yoksa PIN'i terminal sorar.
 
-Ayarlar, uygulama menüsündeki "PinGuin" içindedir: PIN'i değiştirme ve silme, PIN'in
+Ayarlar, uygulama menüsündeki "PinGuin" içindedir: PIN'i değiştirme ve silme,
+yalnızca `sudo` ve yönetici pencereleri için ikinci bir PIN, PIN'in
 geçerli olduğu her yer için bir düğme, passkey listesi, güvenlik denetimi, renkler,
-dil, boyut ve bildirimler.
+dil, boyut ve bildirimler. Yeni sürüm çıkınca da haber verir.
 
 | Kurulumdan sonraki rehber | PIN'in geçerli olduğu her yer için bir düğme |
 |---|---|

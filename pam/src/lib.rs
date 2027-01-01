@@ -25,6 +25,10 @@ const GRANTED: &CStr = c"linux_pin_tpm_granted";
 /// What GDM calls itself when it asks for a password, as opposed to a fingerprint.
 const GDM: &CStr = c"gdm-password";
 
+/// The lock screens, which only give back a session that is already open. Whoever else
+/// asks lets someone do more, and wants the administrator PIN if there is one.
+const SCREENS: [&CStr; 2] = [c"kde", GDM];
+
 /// What the daemon says is left when no wrong PIN was tried.
 const ATTEMPTS: u8 = 5;
 
@@ -72,9 +76,17 @@ fn authenticate(pam: &Pam, socket: PathBuf) -> c_int {
         return ffi::PAM_IGNORE;
     }
     // Our box on the lock screen knows the English words and translates them itself.
-    let turkish = pam.item(ffi::PAM_SERVICE).as_deref() != Some(c"kde") && turkish();
+    let service = pam.item(ffi::PAM_SERVICE);
+    let turkish = service.as_deref() != Some(c"kde") && turkish();
     let say = |english: &'static CStr, other: &'static CStr| if turkish { other } else { english };
-    let before = match ask(&socket, Op::Status, uid, None, 2) {
+    let mut admin = !service.as_deref().is_some_and(|s| SCREENS.contains(&s));
+    let mut status = ask(&socket, Op::Status, uid, admin, None, 2);
+    // Only if there is none. Whatever else is wrong with it, the normal one does not help.
+    if admin && matches!(status, Some((Status::NotEnrolled, _))) {
+        admin = false;
+        status = ask(&socket, Op::Status, uid, admin, None, 2);
+    }
+    let before = match status {
         Some((Status::Ok, left)) => left,
         Some((Status::Blocked, _)) => {
             pam.error(say(
@@ -85,7 +97,12 @@ fn authenticate(pam: &Pam, socket: PathBuf) -> c_int {
         }
         _ => return ffi::PAM_IGNORE,
     };
-    let Some(answer) = pam.ask_secret(say(c"PIN (or password): ", c"PIN (veya şifre): ")) else {
+    let question = if admin {
+        say(c"Administrator PIN (or password): ", c"Yönetici PIN'i (veya şifre): ")
+    } else {
+        say(c"PIN (or password): ", c"PIN (veya şifre): ")
+    };
+    let Some(answer) = pam.ask_secret(question) else {
         return ffi::PAM_IGNORE;
     };
     let Ok(answer) = CStr::from_bytes_with_nul(&answer) else {
@@ -100,7 +117,7 @@ fn authenticate(pam: &Pam, socket: PathBuf) -> c_int {
         pam.set_password(answer);
         return ffi::PAM_IGNORE;
     };
-    match ask(&socket, Op::Verify, uid, Some(pin), 5) {
+    match ask(&socket, Op::Verify, uid, admin, Some(pin), 5) {
         Some((Status::Ok, _)) => {
             pam.set_flag(GRANTED);
             pam.log(libc::LOG_NOTICE, c"PIN accepted");
@@ -192,8 +209,15 @@ fn may_use_pin(pam: &Pam, name: &CStr, uid: u32) -> bool {
         && session::is_local(uid, seat.as_deref())
 }
 
-fn ask(socket: &Path, op: Op, uid: u32, pin: Option<Pin>, seconds: u64) -> Option<(Status, u8)> {
-    let req = Request { op, uid, pin, new_pin: None };
+fn ask(
+    socket: &Path,
+    op: Op,
+    uid: u32,
+    admin: bool,
+    pin: Option<Pin>,
+    seconds: u64,
+) -> Option<(Status, u8)> {
+    let req = Request { op, uid, admin, pin, new_pin: None };
     let reply = client::call(socket, &req, Duration::from_secs(seconds)).ok()?;
     Some((reply.status, reply.attempts_left))
 }

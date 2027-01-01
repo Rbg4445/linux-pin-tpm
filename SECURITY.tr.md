@@ -57,9 +57,16 @@ PIN ve PIN'in atladığı ikinci doğrulama. Hiçbir şeyi değiştirmez, kötü
 - **`sudo` ve siteler için tek PIN.** Böyle bir program passkey penceresinin nasıl
   başlatıldığını da değiştirip bir site için yazdığınız PIN'i okuyabilir. PIN'i
   `sudo`'da da kullanıyorsanız `root` olabilir. PIN ayarları penceresi de aynı
-  yolla taklit edilebilir. Bunu istemiyorsanız PIN'i yalnızca
-  birinde kullanın: `./setup.sh disable sudo`. Bunların hepsi yönetici izni
-  pencereleri (`admin`) için de geçerlidir.
+  yolla taklit edilebilir. Bunların hepsi yönetici izni pencereleri (`admin`) için de
+  geçerlidir. Bunu istemiyorsanız PinGuin ayarlarından bir yönetici PIN'i belirleyin:
+  orada artık yalnızca o geçerli olur, normal PIN olmaz. Kötü amaçlı program onu da
+  yazarken görürse, örneğin bir terminalde, bunun faydası kalmaz. İkisinden birini
+  sonradan ötekiyle aynı rakamlara çevirirseniz bu fark edilmez. Ya da PIN'i yalnızca
+  birinde kullanın: `./setup.sh disable sudo`.
+- **Yeni sürüm sorusu.** `linux-pin-tpm-watch` günde bir kez GitHub'a en yeni sürümün
+  numarasını sorar ve yalnızca haber verir. GitHub bilgisayarınızın adresini ve orada
+  birinin PinGuin kullandığını öğrenir. Ayarlarda, Hakkında bölümünden kapatılır.
+  Servis ve PAM modülü ağı hiç kullanmaz.
 - **Bilgisayara girildiyse şifre değiştirmek yetmez.** PIN geçerli kalır. Her hesap
   için `sudo linux-pin-tpm remove --uid NUMARA` da çalıştırın; passkey'leri ve SSH
   anahtarlarını da sitelerden ve sunuculardan kaldırın. En önemlisi budur: `root` olup

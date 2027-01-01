@@ -2,6 +2,7 @@ use std::fmt;
 use zeroize::Zeroizing;
 
 /// A PIN that is wiped from memory when dropped.
+#[derive(Clone)]
 pub struct Pin(Zeroizing<String>);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

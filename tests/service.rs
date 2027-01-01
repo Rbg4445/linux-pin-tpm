@@ -20,7 +20,12 @@ const ALICE: u32 = 1000;
 const BOB: u32 = 1001;
 
 fn request(op: Op, uid: u32, old: Option<&str>, new: Option<&str>) -> Request {
-    Request { op, uid, pin: old.map(pin), new_pin: new.map(pin) }
+    Request { op, uid, admin: false, pin: old.map(pin), new_pin: new.map(pin) }
+}
+
+/// The same about the administrator PIN.
+fn second(op: Op, uid: u32, old: Option<&str>, new: Option<&str>) -> Request {
+    Request { admin: true, ..request(op, uid, old, new) }
 }
 
 fn verify(service: &mut Service, uid: u32, p: &str) -> Status {
@@ -76,6 +81,78 @@ fn changing_the_pin_needs_the_old_one() {
     assert_eq!(change(Some("493817"), "580264").status, Status::Ok);
     assert_eq!(verify(&mut s, ALICE, "493817"), Status::WrongPin);
     assert_eq!(verify(&mut s, ALICE, "580264"), Status::Ok);
+}
+
+#[test]
+fn the_administrator_pin_is_a_pin_of_its_own() {
+    let (tpm, mut s) = start(64);
+    let set = |old, new| second(Op::SetPin, ALICE, old, Some(new));
+    let ask = |s: &mut Service, who, op| s.handle(who, &second(op, ALICE, None, None)).status;
+    // Not without a normal PIN, not by the user alone, not the same one twice.
+    assert_eq!(s.handle(0, &set(Some("493817"), "716093")).status, Status::NotEnrolled);
+    enroll(&mut s, ALICE, "493817");
+    assert_eq!(ask(&mut s, ALICE, Op::Status), Status::NotEnrolled);
+    assert_eq!(s.handle(ALICE, &set(Some("493817"), "716093")).status, Status::Denied);
+    assert_eq!(s.handle(0, &set(None, "716093")).status, Status::Invalid);
+    assert_eq!(s.handle(0, &set(Some("000000"), "716093")).status, Status::WrongPin);
+    assert_eq!(s.handle(0, &set(Some("493817"), "493817")).status, Status::SamePin);
+    assert_eq!(s.handle(0, &set(Some("493817"), "123456")).status, Status::WeakPin);
+    assert_eq!(ask(&mut s, ALICE, Op::Status), Status::NotEnrolled);
+    assert_eq!(s.handle(0, &set(Some("493817"), "716093")).status, Status::Ok);
+
+    // Neither stands in for the other.
+    let check = |s: &mut Service, p| {
+        let reply = s.handle(ALICE, &second(Op::Verify, ALICE, Some(p), None));
+        (reply.status, reply.attempts_left)
+    };
+    assert_eq!(check(&mut s, "716093"), (Status::Ok, MAX_FAILURES));
+    assert_eq!(verify(&mut s, ALICE, "716093"), Status::WrongPin);
+    assert_eq!(verify(&mut s, ALICE, "493817"), Status::Ok);
+    let create = second(Op::PasskeyCreate, ALICE, Some("716093"), None);
+    assert_eq!(s.handle_passkey(ALICE, &create, &[]).0.status, Status::Invalid);
+
+    // Who knows only the normal PIN cannot change or remove it, nor can others.
+    assert_eq!(s.handle(ALICE, &set(Some("493817"), "580264")).status, Status::WrongPin);
+    for op in [Op::Reset, Op::Remove] {
+        assert_eq!(ask(&mut s, ALICE, op), Status::Denied);
+    }
+    assert_eq!(ask(&mut s, BOB, Op::Status), Status::Denied);
+    assert_eq!(s.handle(ALICE, &set(Some("716093"), "580264")).status, Status::Ok);
+
+    // Each has a block of its own, which survives a restart.
+    for left in (0..MAX_FAILURES).rev() {
+        assert_eq!(check(&mut s, "493817"), (Status::WrongPin, left));
+    }
+    let mut s = service(&tpm).unwrap();
+    assert_eq!(check(&mut s, "580264").0, Status::Blocked);
+    assert_eq!(ask(&mut s, ALICE, Op::Status), Status::Blocked);
+    assert_eq!(verify(&mut s, ALICE, "493817"), Status::Ok);
+    assert_eq!(s.handle(0, &request(Op::Reset, ALICE, None, None)).status, Status::Ok);
+    assert_eq!(check(&mut s, "580264").0, Status::Blocked, "that was for the normal one");
+    assert_eq!(ask(&mut s, 0, Op::Reset), Status::Ok);
+    assert_eq!(check(&mut s, "580264").0, Status::Ok);
+
+    // Removing it leaves the normal one; removing the normal one takes both.
+    assert_eq!(ask(&mut s, 0, Op::Remove), Status::Ok);
+    assert_eq!(ask(&mut s, ALICE, Op::Status), Status::NotEnrolled);
+    assert_eq!(verify(&mut s, ALICE, "493817"), Status::Ok);
+    assert_eq!(s.handle(0, &set(Some("493817"), "716093")).status, Status::Ok);
+    assert_eq!(check(&mut s, "000000").0, Status::WrongPin);
+    assert_eq!(s.handle(0, &request(Op::Remove, ALICE, None, None)).status, Status::Ok);
+    assert_eq!(fs::read_dir(state(&tpm)).unwrap().count(), 0, "something is left");
+}
+
+/// A damaged file must not turn into "there is none", for which the normal PIN counts.
+#[test]
+fn a_damaged_administrator_pin_is_not_a_missing_one() {
+    let (tpm, mut s) = start(32);
+    enroll(&mut s, ALICE, "493817");
+    let set = second(Op::SetPin, ALICE, Some("493817"), Some("716093"));
+    assert_eq!(s.handle(0, &set).status, Status::Ok);
+    fs::write(state(&tpm).join("1000.admin.pinkey"), b"").unwrap();
+    let status = s.handle(0, &second(Op::Status, ALICE, None, None)).status;
+    assert_eq!(status, Status::Failed);
+    assert_eq!(verify(&mut s, ALICE, "493817"), Status::Ok);
 }
 
 #[test]
@@ -303,7 +380,7 @@ fn the_settings_window_changes_the_pin() {
     let script = r#"#!/bin/sh
 exec 3>"$(dirname "$0")/heard"
 read -r line; echo "$1 $line" >&3
-for wish in "change 111222 580264" "change 493817 123456" "first 580264" "change 493817 580264" "off sudo" "off admin" "off kde" reset remove "forget 0a" "forget 0b" "check tr" "check en" "on login"; do
+for wish in "change 111222 580264" "change 493817 123456" "first 580264" "change 493817 580264" "off sudo" "off admin" "off kde" reset remove "admin-first 580264 580264" "admin-first 111222 716093" "admin-first 580264 716093" "admin-change 580264 716093" admin-reset admin-remove "forget 0a" "forget 0b" "check tr" "check en" "on login"; do
     echo "$wish"
     read -r line && echo "$line" >&3
     read -r line && echo "$line" >&3
@@ -356,7 +433,9 @@ case "$*" in "--list yes") echo '[{"id":"0a","site":"a.example","name":"\"x"}]' 
         asked,
         format!(
             "{setup} disable sudo\n{setup} disable admin\n{setup} disable kde\n\
-             /nonexistent reset {own}\n/nonexistent remove {own}\n"
+             /nonexistent reset {own}\n/nonexistent remove {own}\n\
+             /nonexistent set-pin --stdin {own} --admin\n\
+             /nonexistent reset {own} --admin\n/nonexistent remove {own} --admin\n"
         )
     );
 
@@ -389,11 +468,18 @@ case "$*" in "--list yes") echo '[{"id":"0a","site":"a.example","name":"\"x"}]' 
         r#"{"result":"refused","left":0}"#,
         r#"{"result":"failed","left":0}"#,
         r#"{"result":"failed","left":0}"#,
+        r#"{"result":"same","left":0}"#,
+        r#"{"result":"wrong","left":4}"#,
+        r#"{"result":"failed","left":5}"#,
+        r#"{"result":"failed","left":0}"#,
+        r#"{"result":"failed","left":0}"#,
+        r#"{"result":"failed","left":0}"#,
         r#"{"result":"ok","left":0}"#,
         r#"{"result":"failed","left":0}"#,
     ];
     assert_eq!(results, expected);
     assert!(!heard.contains("580264"), "a PIN came back");
+    assert!(lines[0].contains(r#","second":"none","secondLeft":0,"#), "{heard}");
     assert_eq!(daemon.verify(me, "580264").unwrap(), Status::Ok);
     assert_eq!(daemon.verify(me, "493817").unwrap(), Status::WrongPin);
 }

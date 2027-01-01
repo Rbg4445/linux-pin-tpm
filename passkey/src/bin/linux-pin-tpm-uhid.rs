@@ -123,7 +123,7 @@ fn serve(socket: &str) -> io::Result<()> {
 }
 
 fn has_pin(uid: u32) -> bool {
-    let req = Request { op: Op::Status, uid, pin: None, new_pin: None };
+    let req = Request { op: Op::Status, uid, admin: false, pin: None, new_pin: None };
     client::call(client::DEFAULT_SOCKET.as_ref(), &req, Duration::from_secs(5))
         .is_ok_and(|reply| matches!(reply.status, Status::Ok | Status::Blocked))
 }

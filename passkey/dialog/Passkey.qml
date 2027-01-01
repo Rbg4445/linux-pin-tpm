@@ -43,7 +43,7 @@ Window {
     function hear(message: var) {
         if (message === "done") {
             page = "done"
-            leave.interval = 1600
+            leave.interval = choices.leave === "fast" ? 250 : 1600
             leave.start()
         } else if (message.question) {
             create = message.question.create

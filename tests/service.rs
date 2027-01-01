@@ -303,7 +303,7 @@ fn the_settings_window_changes_the_pin() {
     let script = r#"#!/bin/sh
 exec 3>"$(dirname "$0")/heard"
 read -r line; echo "$1 $line" >&3
-for wish in "change 111222 580264" "change 493817 123456" "first 580264" "change 493817 580264" "off sudo" "off admin" "off kde" "on login"; do
+for wish in "change 111222 580264" "change 493817 123456" "first 580264" "change 493817 580264" "off sudo" "off admin" "off kde" reset remove "forget 0a" "forget 0b" "check tr" "check en" "on login"; do
     echo "$wish"
     read -r line && echo "$line" >&3
     read -r line && echo "$line" >&3
@@ -321,11 +321,28 @@ case $3 in sudo) exit 0 ;; admin) exit 126 ;; *) exit 1 ;; esac
     fs::write(&pkexec, script).unwrap();
     fs::set_permissions(&pkexec, fs::Permissions::from_mode(0o755)).unwrap();
     let own = "/nonexistent".as_ref(); // must not be needed: a PIN is set
-    let (pkexec, setup) = (pkexec.as_path(), "/nonexistent/setup".as_ref());
+    // Stands in for setup.sh, and for the program that knows the passkeys.
+    let (setup, passkey) = (tpm.dir.join("setup"), tpm.dir.join("passkey"));
+    let script = r#"#!/bin/sh
+echo "- $1 \"$LC_MESSAGES\""
+echo "! second"
+echo "words about the whole"
+exit 1
+"#;
+    fs::write(&setup, script).unwrap();
+    let script = r#"#!/bin/sh
+case "$*" in "--list yes") echo '[{"id":"0a","site":"a.example","name":"\"x"}]' ;; "--delete 0a") ;; *) exit 1 ;; esac
+"#;
+    fs::write(&passkey, script).unwrap();
+    for program in [&setup, &passkey] {
+        fs::set_permissions(program, fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    let (pkexec, setup) = (pkexec.as_path(), setup.as_path());
     let settings = Settings {
         own,
         window: &window,
         setup,
+        passkey: &passkey,
         pkexec,
         socket: &daemon.socket,
         uid: me,
@@ -333,24 +350,47 @@ case $3 in sudo) exit 0 ;; admin) exit 126 ;; *) exit 1 ;; esac
     };
     settings.run().unwrap();
     let asked = fs::read_to_string(asked).unwrap();
+    let own = format!("--uid {me}");
+    let setup = setup.display();
     assert_eq!(
         asked,
-        "/nonexistent/setup disable sudo\n/nonexistent/setup disable admin\n/nonexistent/setup disable kde\n"
+        format!(
+            "{setup} disable sudo\n{setup} disable admin\n{setup} disable kde\n\
+             /nonexistent reset {own}\n/nonexistent remove {own}\n"
+        )
     );
 
     let heard = fs::read_to_string(heard).unwrap();
     let lines: Vec<_> = heard.lines().collect();
-    assert!(lines[0].starts_with(r#"--settings {"state":{"pin":"set","left":5,"#), "{heard}");
+    assert!(lines[0].starts_with(r#"--settings {"state":{"version":"#), "{heard}");
+    assert!(lines[0].contains(r#","pin":"set","left":5,"#), "{heard}");
     assert!(lines[0].ends_with(r#""guide":true}}"#), "{heard}");
+    assert!(
+        lines[0].contains(r#""passkeys":[{"id":"0a","site":"a.example","name":"\"x"}]"#),
+        "{heard}"
+    );
+    for language in ["tr_TR.UTF-8", "C"] {
+        let check = format!(r#"{{"check":["- check \"{language}\"","! second"]}}"#);
+        assert!(lines.contains(&check.as_str()), "{heard}");
+    }
     let results: Vec<_> = lines.iter().filter(|l| l.contains("result")).copied().collect();
     let expected = [
         r#"{"result":"wrong","left":4}"#,
         r#"{"result":"weak","left":4}"#,
         r#"{"result":"failed","left":0}"#,
         r#"{"result":"ok","left":5}"#,
-        r#"{"result":"ok","left":0}"#,
+        // Nothing was really switched off, which shows where the PIN is in use.
+        if lines[0].contains(r#""sudo""#) {
+            r#"{"result":"refused","left":0}"#
+        } else {
+            r#"{"result":"ok","left":0}"#
+        },
         r#"{"result":"cancelled","left":0}"#,
         r#"{"result":"refused","left":0}"#,
+        r#"{"result":"failed","left":0}"#,
+        r#"{"result":"failed","left":0}"#,
+        r#"{"result":"ok","left":0}"#,
+        r#"{"result":"failed","left":0}"#,
     ];
     assert_eq!(results, expected);
     assert!(!heard.contains("580264"), "a PIN came back");

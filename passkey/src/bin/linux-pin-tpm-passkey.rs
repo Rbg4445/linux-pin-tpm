@@ -6,7 +6,7 @@ use linux_pin_tpm_passkey::{
     dialog::Window,
     hid::{self, Event, Hid, Report},
     keys::{Daemon, Keys},
-    store::Store,
+    store::{Hex, Store},
 };
 use linux_pin_tpm_proto::client;
 use rustix::process::{DumpableBehavior, set_dumpable_behavior};
@@ -26,8 +26,11 @@ use std::{
 
 const USAGE: &str = "\
 usage: linux-pin-tpm-passkey [--socket PATH] [--device-socket PATH] [--data DIR] [--dialog PROGRAM]
+       linux-pin-tpm-passkey [--data DIR] --list yes | --delete ID
 
-Shows browsers a security key whose passkeys need this computer's PIN.";
+Shows browsers a security key whose passkeys need this computer's PIN.
+--list    print which passkeys there are, as JSON, without their keys
+--delete  forget one for good";
 
 enum Input {
     Report(Report),
@@ -47,6 +50,7 @@ fn main() -> ExitCode {
     let mut program = PathBuf::from("/usr/local/bin/linux-pin-tpm-dialog");
     let mut data =
         std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".local/share/linux-pin-tpm"));
+    let (mut list, mut delete) = (false, None);
     let mut args = std::env::args_os().skip(1);
     while let Some(arg) = args.next() {
         let value = args.next().map(PathBuf::from);
@@ -55,6 +59,8 @@ fn main() -> ExitCode {
             (Some("--device-socket"), Some(v)) => device = v,
             (Some("--dialog"), Some(v)) => program = v,
             (Some("--data"), Some(v)) => data = Some(v),
+            (Some("--list"), Some(v)) if v.as_os_str() == "yes" => list = true,
+            (Some("--delete"), Some(v)) => delete = Some(v),
             _ => {
                 eprintln!("{USAGE}");
                 return ExitCode::FAILURE;
@@ -65,6 +71,15 @@ fn main() -> ExitCode {
         eprintln!("error: no home directory");
         return ExitCode::FAILURE;
     };
+    if list || delete.is_some() {
+        return match look_after(&Store::new(data), delete) {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(e) => {
+                eprintln!("error: {e}");
+                ExitCode::FAILURE
+            }
+        };
+    }
     // Neither a core file nor another program of the user may show a PIN.
     if let Err(e) = set_dumpable_behavior(DumpableBehavior::NotDumpable) {
         eprintln!("error: cannot protect the memory: {e}");
@@ -80,6 +95,27 @@ fn main() -> ExitCode {
         eprintln!("error: {}: {e}", device.display());
     }
     ExitCode::FAILURE
+}
+
+/// Deletes a passkey, or lists them: on one line, for the settings window.
+fn look_after(store: &Store, delete: Option<PathBuf>) -> io::Result<()> {
+    if let Some(id) = delete {
+        let id = id.to_str().and_then(|id| Hex::try_from(id.to_owned()).ok());
+        return match id {
+            Some(id) if store.delete(&id)? => Ok(()),
+            _ => Err(io::Error::other("there is no such passkey")),
+        };
+    }
+    let all: Vec<_> = store
+        .load()?
+        .into_iter()
+        .map(|p| {
+            let name = if p.user_name.is_empty() { p.display_name } else { p.user_name };
+            serde_json::json!({ "id": String::from(p.id), "site": p.site, "name": name })
+        })
+        .collect();
+    println!("{}", serde_json::Value::from(all));
+    Ok(())
 }
 
 fn serve(

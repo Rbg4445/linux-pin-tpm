@@ -57,7 +57,8 @@ and a second factor that the PIN skips. It changes nothing and cannot find malwa
   local session check, just as it can with a password. The right PIN resets the
   counter, so it can try a few more PINs after each login; do not choose one that
   can be guessed, such as a birthday. It can also hide the message about wrong PINs
-  that `linux-pin-tpm-watch` shows.
+  that `linux-pin-tpm-watch` shows, for example by turning it off in
+  `~/.config/linux-pin-tpm.ini`, where the settings window keeps your choices.
 - **One PIN for `sudo` and websites.** Such malware can also change how the passkey
   window is started and read the PIN you type for a website. If you use the PIN for
   `sudo`, it can then become `root`. The window for PIN settings can be imitated in

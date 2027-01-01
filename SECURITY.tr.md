@@ -52,7 +52,8 @@ PIN ve PIN'in atladığı ikinci doğrulama. Hiçbir şeyi değiştirmez, kötü
   yerel oturum koşulunu aşabilir. Şifre için de aynısı geçerlidir. Doğru PIN
   sayacı sıfırladığı için, her girişin ardından birkaç deneme daha yapabilir;
   doğum günü gibi tahmin edilebilir PIN'ler seçmeyin. `linux-pin-tpm-watch`'ın
-  gösterdiği yanlış PIN bildirimini de gizleyebilir.
+  gösterdiği yanlış PIN bildirimini de gizleyebilir, örneğin ayarlar penceresinin
+  tercihlerinizi tuttuğu `~/.config/linux-pin-tpm.ini` içinde kapatarak.
 - **`sudo` ve siteler için tek PIN.** Böyle bir program passkey penceresinin nasıl
   başlatıldığını da değiştirip bir site için yazdığınız PIN'i okuyabilir. PIN'i
   `sudo`'da da kullanıyorsanız `root` olabilir. PIN ayarları penceresi de aynı

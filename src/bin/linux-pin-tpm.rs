@@ -1,4 +1,8 @@
-use linux_pin_tpm::{Op, Pin, Reply, Request, Status, client, settings::Settings, turkish};
+use linux_pin_tpm::{
+    Op, Pin, Reply, Request, Status, client,
+    settings::{Settings, chosen},
+    turkish,
+};
 use rustix::process::{DumpableBehavior, set_dumpable_behavior};
 use std::{
     env,
@@ -134,12 +138,12 @@ fn settings(uid: u32, guide: bool) -> ExitCode {
         let window = own.with_file_name("linux-pin-tpm-dialog");
         let socket = client::DEFAULT_SOCKET.as_ref();
         let setup = own.with_file_name("linux-pin-tpm-setup");
+        let passkey = own.with_file_name("linux-pin-tpm-passkey");
         let pkexec = "/usr/bin/pkexec".as_ref();
-        Settings { own: &own, window: &window, setup: &setup, pkexec, socket, uid, guide }
-            .run()
-            .map_err(|e| {
-                format!("{} {}: {e}", say("cannot open", "açılamadı:"), window.display()).into()
-            })
+        let (own, window, setup, passkey) = (&own, &window, &setup, &passkey);
+        Settings { own, window, setup, passkey, pkexec, socket, uid, guide }.run().map_err(|e| {
+            format!("{} {}: {e}", say("cannot open", "açılamadı:"), window.display()).into()
+        })
     };
     match open() {
         Ok(()) => ExitCode::SUCCESS,
@@ -160,7 +164,8 @@ fn watch(uid: u32) -> ! {
         if let Ok(Reply { status: Status::Ok, attempts_left: wrong }) = reply {
             untold += u32::from(wrong);
         }
-        if untold > 0 && notify(untold) {
+        // Also forgets them, or turning the messages on would bring old ones.
+        if untold > 0 && (chosen("messages").as_deref() == Some("off") || notify(untold)) {
             untold = 0;
         }
         sleep(Duration::from_secs(60));
@@ -168,7 +173,12 @@ fn watch(uid: u32) -> ! {
 }
 
 fn notify(wrong: u32) -> bool {
-    let (title, text) = if turkish() {
+    let turkish = match chosen("language").as_deref() {
+        Some("tr") => true,
+        Some("en") => false,
+        _ => turkish(),
+    };
+    let (title, text) = if turkish {
         (
             format!("{wrong} kez yanlış PIN girildi"),
             "Bunu yapan sen değilsen şifreni ve PIN'ini değiştir.",

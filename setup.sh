@@ -123,6 +123,7 @@ USAGE
 # Each takes the words in English and in Turkish.
 tell() { [ $turkish = yes ] && echo "$2" || echo "$1"; }
 say() { tell "- $1" "- $2"; }
+warn() { tell "! $1" "! $2"; }
 die() { tell "error: $1" "hata: $2" >&2; exit 1; }
 
 module_dir() {
@@ -543,7 +544,7 @@ disk_encrypted() {
 }
 
 warn_about_disk() {
-    say "the disk is NOT encrypted: whoever steals this computer can read your files, find out a PIN of 6 digits and use its passkeys; use 12 random digits, and encrypt the disk when you next install the system" \
+    warn "the disk is NOT encrypted: whoever steals this computer can read your files, find out a PIN of 6 digits and use its passkeys; use 12 random digits, and encrypt the disk when you next install the system" \
         "disk ŞİFRELİ DEĞİL: bu bilgisayarı çalan biri dosyalarını okuyabilir, 6 haneli PIN'i bulup ona bağlı passkey'leri kullanabilir; 12 haneli rastgele bir PIN seç, sistemi bir daha kurarken de diski şifrele"
 }
 
@@ -573,25 +574,25 @@ do_check() {
         ! others_can_change "$file" || loose+=" $file"
     done
     if [ -n "$loose" ]; then
-        say "others than root can change:$loose" "root dışında biri şunları değiştirebilir:$loose"
+        warn "others than root can change:$loose" "root dışında biri şunları değiştirebilir:$loose"
         found=1
     else
         say "only root can change the installed files" "kurulu dosyaları yalnızca root değiştirebilir"
     fi
 
     if systemctl is-active --quiet linux-pin-tpm-uhid && { enabled sudo || enabled admin; }; then
-        say "the same PIN signs in to websites and makes someone administrator; malware that sees you type it can do both. To separate them: $SELF disable sudo, and $SELF disable admin" \
+        warn "the same PIN signs in to websites and makes someone administrator; malware that sees you type it can do both. To separate them: $SELF disable sudo, and $SELF disable admin" \
         "aynı PIN hem sitelere giriyor hem yönetici izni veriyor; onu yazarken gören kötü bir yazılım ikisini de yapabilir. Ayırmak için: $SELF disable sudo ve $SELF disable admin"
         found=1
     fi
     for service in kde gnome sudo admin; do
         enabled $service || continue
         others=$(skipped "$(pam_file $service)")
-        [ -z "$others" ] || { found=1; say "$service: the PIN is enough by itself there; it skips $others" \
+        [ -z "$others" ] || { found=1; warn "$service: the PIN is enough by itself there; it skips $others" \
         "$service: orada PIN tek başına yeter, şunlar atlanır: $others"; }
     done
     if ! systemctl is-active --quiet linux-pin-tpmd; then
-        say "the daemon is not running, so only the password works" "servis çalışmıyor, yani yalnızca şifre geçerli"
+        warn "the daemon is not running, so only the password works" "servis çalışmıyor, yani yalnızca şifre geçerli"
         found=1
     fi
     [ $found = 0 ] && tell "Nothing found. What a PIN cannot protect against is in SECURITY.md." \

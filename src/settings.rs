@@ -10,7 +10,7 @@ use std::{
         fd::OwnedFd,
         unix::{fs::MetadataExt, net::UnixStream},
     },
-    path::Path,
+    path::{Path, PathBuf},
     process::{Command, Stdio},
     thread::sleep,
     time::Duration,
@@ -22,6 +22,12 @@ enum Wish {
     First(Pin),
     /// Ask for the PIN in this place, or no longer.
     Use(&'static str, bool),
+    /// Delete the PIN, or allow attempts again. Root does that.
+    AsRoot(&'static str),
+    /// Forget the passkey with this ID.
+    Forget(String),
+    /// Look for what weakens the PIN, and say it in Turkish or not.
+    Check(bool),
 }
 
 /// Where the PIN can be used, as `setup.sh enable` calls it.
@@ -34,6 +40,8 @@ pub struct Settings<'a> {
     pub window: &'a Path,
     /// The installed copy of setup.sh. Belongs to root, as it runs as root.
     pub setup: &'a Path,
+    /// The one that knows the passkeys.
+    pub passkey: &'a Path,
     /// Runs a program as root after asking for the password.
     pub pkexec: &'a Path,
     pub socket: &'a Path,
@@ -65,8 +73,12 @@ impl Settings<'_> {
             let Some(wish) = parse(&line) else {
                 break;
             };
-            let (result, left) = self.fulfil(wish);
-            let answer = format!("{{\"result\":\"{result}\",\"left\":{left}}}\n");
+            let answer = if let Wish::Check(turkish) = wish {
+                self.check(turkish)
+            } else {
+                let (result, left) = self.fulfil(wish);
+                format!("{{\"result\":\"{result}\",\"left\":{left}}}\n")
+            };
             if input.write_all((self.state() + &answer).as_bytes()).is_err() {
                 break;
             }
@@ -87,6 +99,18 @@ fn parse(line: &str) -> Option<Wish> {
             let place = words.next()?;
             Wish::Use(PLACES.into_iter().find(|p| *p == place)?, kind == "on")
         }
+        "remove" => Wish::AsRoot("remove"),
+        "reset" => Wish::AsRoot("reset"),
+        "forget" => {
+            let id = words.next()?;
+            let hex = !id.is_empty() && id.bytes().all(|b| b.is_ascii_hexdigit());
+            Wish::Forget(hex.then(|| id.to_owned())?)
+        }
+        "check" => Wish::Check(match words.next()? {
+            "tr" => true,
+            "en" => false,
+            _ => return None,
+        }),
         _ => return None,
     };
     words.next().is_none().then_some(wish)
@@ -112,6 +136,13 @@ impl Settings<'_> {
                 _ => ("failed", 0),
             },
             Wish::Use(place, on) => (self.switch(place, on), 0),
+            Wish::AsRoot(what) => (self.as_root(what), 0),
+            Wish::Forget(id) => {
+                let mut program = Command::new(self.passkey);
+                let done = program.args(["--delete", &id]).stdin(Stdio::null()).status();
+                (if done.is_ok_and(|s| s.success()) { "ok" } else { "failed" }, 0)
+            }
+            Wish::Check(_) => unreachable!("answered before"),
         }
     }
 }
@@ -156,6 +187,55 @@ impl Settings<'_> {
         }
     }
 
+    fn as_root(&self, what: &str) -> &'static str {
+        let done = Command::new(self.pkexec)
+            .arg(self.own)
+            .args([what, "--uid", &self.uid.to_string()])
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .status();
+        match done.map(|status| status.code()) {
+            Ok(Some(0)) => "ok",
+            Ok(Some(126)) => "cancelled",
+            _ => "failed",
+        }
+    }
+
+    /// What `setup.sh check` says, line by line. It runs as the user.
+    fn check(&self, turkish: bool) -> String {
+        let output = Command::new(self.setup)
+            .arg("check")
+            .env_remove("LC_ALL")
+            .env("LC_MESSAGES", if turkish { "tr_TR.UTF-8" } else { "C" })
+            .stdin(Stdio::null())
+            .stderr(Stdio::null())
+            .output();
+        let text = output.map(|o| String::from_utf8_lossy(&o.stdout).into_owned());
+        // The last line is about the whole; the window has its own words for that.
+        let marked = |l: &&str| l.starts_with("- ") || l.starts_with("! ");
+        let lines: Vec<String> =
+            text.unwrap_or_default().lines().filter(marked).map(quoted).collect();
+        format!("{{\"check\":[{}]}}\n", lines.join(","))
+    }
+
+    /// As JSON, on one line. `null` if they cannot be read.
+    fn passkeys(&self) -> String {
+        let output = Command::new(self.passkey)
+            .args(["--list", "yes"])
+            .stdin(Stdio::null())
+            .stderr(Stdio::null())
+            .output();
+        if output.as_ref().is_err_and(|e| e.kind() == io::ErrorKind::NotFound) {
+            return "[]".into(); // not installed, so there never were any
+        }
+        let text = output
+            .ok()
+            .filter(|o| o.status.success())
+            .and_then(|o| String::from_utf8(o.stdout).ok())
+            .map(|t| t.trim_end().to_owned());
+        text.filter(|t| t.starts_with('[') && !t.contains('\n')).unwrap_or("null".into())
+    }
+
     fn switch(&self, place: &str, on: bool) -> &'static str {
         let done = Command::new(self.pkexec)
             .arg(self.setup)
@@ -180,7 +260,8 @@ impl Settings<'_> {
         }
     }
 
-    /// One line of JSON. Only our own words go in, so nothing needs escaping.
+    /// One line of JSON. Apart from the passkeys, which come as JSON, only our own
+    /// words go in, so nothing needs escaping.
     fn state(&self) -> String {
         let (uid, guide) = (self.uid, self.guide);
         let (pin, left) = match self.ask(Op::Status, None, None) {
@@ -194,10 +275,39 @@ impl Settings<'_> {
         let uses = uses.join(",");
         let switches = belongs_to_root(self.setup);
         let gnome = is_gnome(&env::var("XDG_CURRENT_DESKTOP").unwrap_or_default());
+        let (version, passkeys) = (env!("CARGO_PKG_VERSION"), self.passkeys());
         format!(
-            "{{\"state\":{{\"pin\":\"{pin}\",\"left\":{left},\"uid\":{uid},\"uses\":[{uses}],\"switches\":{switches},\"gnome\":{gnome},\"guide\":{guide}}}}}\n"
+            "{{\"state\":{{\"version\":\"{version}\",\"passkeys\":{passkeys},\"pin\":\"{pin}\",\"left\":{left},\"uid\":{uid},\"uses\":[{uses}],\"switches\":{switches},\"gnome\":{gnome},\"guide\":{guide}}}}}\n"
         )
     }
+}
+
+/// As a JSON string.
+fn quoted(text: &str) -> String {
+    let mut quoted = String::from("\"");
+    for c in text.chars() {
+        match c {
+            '"' | '\\' => quoted.extend(['\\', c]),
+            c if c.is_control() => quoted.push(' '),
+            c => quoted.push(c),
+        }
+    }
+    quoted + "\""
+}
+
+/// What the user chose in the window, which keeps it in a small file:
+/// one `name=value` per line. Only matters for messages and words.
+pub fn chosen(name: &str) -> Option<String> {
+    let config = env::var_os("XDG_CONFIG_HOME").filter(|dir| !dir.is_empty());
+    let config = config
+        .map(PathBuf::from)
+        .or_else(|| env::var_os("HOME").map(|home| Path::new(&home).join(".config")))?;
+    value(&fs::read_to_string(config.join("linux-pin-tpm.ini")).ok()?, name)
+}
+
+fn value(file: &str, name: &str) -> Option<String> {
+    let value = file.lines().find_map(|l| l.strip_prefix(name)?.strip_prefix('='))?;
+    Some(value.trim().to_owned())
 }
 
 /// Which lock screen to speak of. Ubuntu says "ubuntu:GNOME".
@@ -235,6 +345,10 @@ mod tests {
         assert!(matches!(parse("on kde\n"), Some(Wish::Use("kde", true))));
         assert!(matches!(parse("off gnome\n"), Some(Wish::Use("gnome", false))));
         assert!(matches!(parse("off passkey\n"), Some(Wish::Use("passkey", false))));
+        assert!(matches!(parse("remove\n"), Some(Wish::AsRoot("remove"))));
+        assert!(matches!(parse("reset\n"), Some(Wish::AsRoot("reset"))));
+        assert!(matches!(parse("check tr\n"), Some(Wish::Check(true))));
+        assert!(matches!(parse("forget 0aF9\n"), Some(Wish::Forget(id)) if id == "0aF9"));
         for line in [
             "on\n",
             "on login\n",
@@ -247,10 +361,30 @@ mod tests {
             "first\n",
             "first 12\n",
             "first 49381x\n",
-            "remove\n",
+            "remove 0\n",
+            "reset --uid 0\n",
+            "check\n",
+            "check de\n",
+            "forget\n",
+            "forget \n",
+            "forget --data\n",
+            "forget ab cd\n",
         ] {
             assert!(parse(line).is_none(), "{line:?}");
         }
+    }
+
+    #[test]
+    fn words_of_others_stay_inside_their_string() {
+        assert_eq!(quoted("! a \"b\" \\ c\td ş"), r#""! a \"b\" \\ c d ş""#);
+    }
+
+    #[test]
+    fn reads_what_was_chosen() {
+        let file = "[General]\nlanguage=tr\nmessages=off\n";
+        assert_eq!(value(file, "messages").as_deref(), Some("off"));
+        assert_eq!(value(file, "message"), None);
+        assert_eq!(value(file, "theme"), None);
     }
 
     #[test]

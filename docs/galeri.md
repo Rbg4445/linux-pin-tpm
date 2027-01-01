@@ -30,9 +30,15 @@
 |---|---|
 | ![PIN değiştirirken şu anki PIN yanlış girildi](tr/window-wrong.webp) | ![Kolay tahmin edilen PIN kabul edilmez](tr/window-weak.webp) |
 
-| PIN unutulduğunda ne yapılacağı | PIN şimdilik engelli |
+| PIN'i silme, unutulduysa da | PIN şimdilik engelli |
 |---|---|
-| ![PIN unutulduğunda ne yapılacağı](tr/window-forgot.webp) | ![PIN şimdilik engelli](tr/window-blocked.webp) |
+| ![PIN'i silme, unutulduysa da](tr/window-forgot.webp) | ![PIN şimdilik engelli](tr/window-blocked.webp) |
+
+| Passkey listesi | Güvenlik denetimi |
+|---|---|
+| ![Passkey listesi](tr/window-passkeys.webp) | ![Güvenlik denetimi](tr/window-check.webp) |
+
+![Renkler, dil, boyut ve bildirimler](tr/window-look.webp)
 
 ## Passkey ve SSH
 

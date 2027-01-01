@@ -115,12 +115,19 @@ then run in it:
     ./setup.sh uninstall     # undoes everything
 
 With Qt 6 and its development files, `install` ends with a short guide that asks for
-your first PIN. "PinGuin" in the application menu changes it later, and has a
-switch for each place that asks for the PIN. Without them the terminal asks.
+your first PIN. Without them the terminal asks.
+
+"PinGuin" in the application menu has the settings: change or delete the PIN, a switch
+for each place that asks for it, the list of your passkeys, the security check,
+and colours, language, size and messages.
 
 | The guide after installing | A switch for each place where the PIN works |
 |---|---|
 | ![The guide after installing](docs/en/window-guide.webp) | ![A switch for each place where the PIN works](docs/en/window-settings.webp) |
+
+| Your passkeys, each with a button to delete it | What weakens the PIN on this computer |
+|---|---|
+| ![Your passkeys, each with a button to delete it](docs/en/window-passkeys.webp) | ![What weakens the PIN on this computer](docs/en/window-check.webp) |
 
 <details>
 <summary><b>More windows: first PIN, mistakes, dark desktop</b></summary>
@@ -133,13 +140,17 @@ switch for each place that asks for the PIN. Without them the terminal asks.
 |---|---|
 | ![Changing the PIN: the current one was wrong](docs/en/window-wrong.webp) | ![A PIN that is too easy is refused](docs/en/window-weak.webp) |
 
-| The PIN is blocked for now | What to do about a forgotten PIN |
+| The PIN is blocked for now | Deleting a PIN, also a forgotten one |
 |---|---|
-| ![The PIN is blocked for now](docs/en/window-blocked.webp) | ![What to do about a forgotten PIN](docs/en/window-forgot.webp) |
+| ![The PIN is blocked for now](docs/en/window-blocked.webp) | ![Deleting a PIN, also a forgotten one](docs/en/window-forgot.webp) |
 
 | Settings on a dark desktop | The guide on a dark desktop |
 |---|---|
 | ![Settings on a dark desktop](docs/en/dark-settings.webp) | ![The guide on a dark desktop](docs/en/dark-guide.webp) |
+
+| Colours, language, size and messages |
+|---|
+| ![Colours, language, size and messages](docs/en/window-look.webp) |
 
 </details>
 

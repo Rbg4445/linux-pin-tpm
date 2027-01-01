@@ -108,13 +108,19 @@ komutlarıyla birlikte. TPM 2.0 gerekir. Paket kendiliğinden hiçbir şeyi açm
     ./setup.sh uninstall     # her şeyi geri alır, PIN'leri siler
 
 Qt 6 ve geliştirme dosyaları varsa kurulum, ilk PIN'inizi belirleten kısa bir
-rehberle biter. PIN'i sonradan değiştirmek, kilit ekranı, `sudo` ve diğerlerini
-düğmeyle açıp kapatmak için uygulama menüsünde "PinGuin" var. Qt yoksa PIN'i
-terminal sorar.
+rehberle biter. Qt yoksa PIN'i terminal sorar.
+
+Ayarlar, uygulama menüsündeki "PinGuin" içindedir: PIN'i değiştirme ve silme, PIN'in
+geçerli olduğu her yer için bir düğme, passkey listesi, güvenlik denetimi, renkler,
+dil, boyut ve bildirimler.
 
 | Kurulumdan sonraki rehber | PIN'in geçerli olduğu her yer için bir düğme |
 |---|---|
 | ![Kurulumdan sonraki rehber](docs/tr/window-guide.webp) | ![PIN'in geçerli olduğu her yer için bir düğme](docs/tr/window-settings.webp) |
+
+| Passkey'leriniz, her birinin yanında silme düğmesi | Bu bilgisayarda PIN'i zayıflatan şeyler |
+|---|---|
+| ![Passkey'leriniz, her birinin yanında silme düğmesi](docs/tr/window-passkeys.webp) | ![Bu bilgisayarda PIN'i zayıflatan şeyler](docs/tr/window-check.webp) |
 
 <details>
 <summary><b>Diğer pencereler: ilk PIN, hatalar, koyu tema</b></summary>
@@ -127,13 +133,17 @@ terminal sorar.
 |---|---|
 | ![PIN değiştirirken şu anki PIN yanlış girildi](docs/tr/window-wrong.webp) | ![Kolay tahmin edilen PIN kabul edilmez](docs/tr/window-weak.webp) |
 
-| PIN şimdilik engelli | PIN unutulduğunda ne yapılacağı |
+| PIN şimdilik engelli | PIN'i silme, unutulduysa da |
 |---|---|
-| ![PIN şimdilik engelli](docs/tr/window-blocked.webp) | ![PIN unutulduğunda ne yapılacağı](docs/tr/window-forgot.webp) |
+| ![PIN şimdilik engelli](docs/tr/window-blocked.webp) | ![PIN'i silme, unutulduysa da](docs/tr/window-forgot.webp) |
 
 | Koyu temada ayarlar | Koyu temada rehber |
 |---|---|
 | ![Koyu temada ayarlar](docs/tr/dark-settings.webp) | ![Koyu temada rehber](docs/tr/dark-guide.webp) |
+
+| Renkler, dil, boyut ve bildirimler |
+|---|
+| ![Renkler, dil, boyut ve bildirimler](docs/tr/window-look.webp) |
 
 </details>
 

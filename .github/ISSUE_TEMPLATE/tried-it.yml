@@ -1,0 +1,55 @@
+name: I tried it / Bilgisayarımda denedim
+description: Tell us how PinGuin did on your computer, good or bad. Nasıl çalıştığını yaz, iyi ya da kötü.
+title: "Tried on: "
+labels: ["tried"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you! This is what the project needs most. English or Turkish, both are fine.
+        **Never post your PIN or password.** Report security holes [privately](https://github.com/Rbg4445/linux-pin-tpm/security/advisories/new) instead.
+
+        Teşekkürler! Projenin en çok buna ihtiyacı var. Türkçe ya da İngilizce yazabilirsin.
+        **PIN'ini ya da şifreni asla yazma.** Güvenlik açıklarını yukarıdaki bağlantıdan gizlice bildir.
+  - type: input
+    id: computer
+    attributes:
+      label: Computer and distribution / Bilgisayar ve dağıtım
+      placeholder: ThinkPad T14 Gen 3, Fedora, KDE Plasma
+    validations:
+      required: true
+  - type: dropdown
+    id: result
+    attributes:
+      label: How did it go? / Nasıl gitti?
+      options:
+        - Everything I tried worked / Denediğim her şey çalıştı
+        - Some of it worked / Bir kısmı çalıştı
+        - It did not work / Çalışmadı
+    validations:
+      required: true
+  - type: checkboxes
+    id: worked
+    attributes:
+      label: What worked? / Neler çalıştı?
+      options:
+        - label: Setting a PIN / PIN belirlemek
+        - label: KDE lock screen / KDE kilit ekranı
+        - label: GNOME lock screen / GNOME kilit ekranı
+        - label: sudo
+        - label: Administrator windows / Yönetici pencereleri
+        - label: A passkey on a website / Bir sitede passkey
+        - label: The PIN after a restart / Yeniden başlattıktan sonra PIN
+        - label: The password, as before / Şifre, eskisi gibi
+  - type: textarea
+    id: words
+    attributes:
+      label: What did not work, or what should we know? / Ne çalışmadı, ne bilmeliyiz?
+  - type: textarea
+    id: report
+    attributes:
+      label: Report / Rapor
+      description: |
+        Output of `linux-pin-tpm-setup report` (from source: `./setup.sh report`). It names your computer model, TPM and versions. Read it before you post it.
+        Bu komutun çıktısı. Bilgisayar modelini, TPM'i ve sürümleri içerir. Göndermeden önce oku.
+      render: text

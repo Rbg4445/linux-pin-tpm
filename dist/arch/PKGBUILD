@@ -48,6 +48,7 @@ package() {
     install -Dm644 dist/linux-pin-tpm{d,-uhid}.service -t "$units/system"
     install -Dm644 dist/linux-pin-tpm-{passkey,watch}.service -t "$units/user"
     install -Dm644 dist/linux-pin-tpm-settings.desktop -t "$pkgdir/usr/share/applications"
+    install -Dm644 dist/io.github.rbg4445.PinGuin.metainfo.xml -t "$pkgdir/usr/share/metainfo"
     sed -i 's|/usr/local/bin/|/usr/bin/|; s|\(ExecStart=.*-passkey\)$|\1 --dialog /usr/bin/linux-pin-tpm-dialog|' \
         "$units"/*/*.service
 

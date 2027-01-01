@@ -46,9 +46,42 @@ jobs:
           path: out/*
           if-no-files-found: error
 
+  # What Copr and the Open Build Service do: first the source package, then a build of it
+  # without a network.
+  source:
+    name: source package, ${{ matrix.image }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        image: ["fedora:latest", "opensuse/tumbleweed:latest"]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: |
+          mkdir out
+          docker run --rm -v "$PWD:/source" -w /source fedora:latest sh -c \
+              'dnf -q -y install make && make -f .copr/Makefile srpm outdir=out'
+          ls -l out
+      - run: |
+          docker run -d --name build -v "$PWD/out:/out:ro" "$IMAGE" sleep infinity
+          case $IMAGE in
+              fedora*) docker exec build sh -c 'dnf -q -y install rpm-build "dnf-command(builddep)" && dnf -q -y builddep /out/*.src.rpm' ;;
+              # zypper would take the list for what the sources need from the package itself.
+              *) docker exec build sh -c 'zypper -n install rpm-build && zypper -n install $(rpm -qp --requires /out/*.src.rpm | grep -v "^rpmlib" | sed "s/^tpm2-tss-devel$/tpm2-0-tss-devel/; s/^qt6-qtdeclarative-devel$/qt6-declarative-devel qt6-declarative-imports/")' ;;
+          esac
+          docker exec build useradd -m builder
+          docker network disconnect bridge build
+          docker exec -u builder -e HOME=/home/builder build sh -c 'rpmbuild --rebuild /out/*.src.rpm'
+          docker exec build sh -c 'rpm -qlp /home/builder/rpmbuild/RPMS/*/pinguin-*.rpm'
+        env:
+          IMAGE: ${{ matrix.image }}
+
   draft:
     if: github.ref_type == 'tag'
-    needs: build
+    needs: [build, source]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:

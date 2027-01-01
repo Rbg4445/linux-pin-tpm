@@ -19,6 +19,7 @@ install -Dm644 dist/linux-pin-tpm-{passkey,watch}.service -t "$units/user"
 sed -i 's|/usr/local/bin/|/usr/bin/|; s|\(ExecStart=.*-passkey\)$|\1 --dialog /usr/bin/linux-pin-tpm-dialog|' \
     "$units"/*/*.service
 install -Dm644 dist/linux-pin-tpm-settings.desktop -t "$root/usr/share/applications"
+install -Dm644 dist/io.github.rbg4445.PinGuin.metainfo.xml -t "$root/usr/share/metainfo"
 install -Dm644 kde/metadata.json -t "$box"
 install -Dm644 kde/contents/lockscreen/*.qml -t "$box/contents/lockscreen"
 install -Dm644 README.md SECURITY.md LICENSE-* -t "$root/usr/share/doc/pinguin"

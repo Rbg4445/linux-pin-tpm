@@ -4,7 +4,7 @@ Issues and pull requests are welcome, in English or Turkish.
 
 ## Test it on a real TPM
 
-This is what the project needs most: so far it has run on only one real chip.
+This is what the project needs most: so far it has run on only two real chips.
 
 **Before you start**
 
@@ -23,7 +23,7 @@ This is what the project needs most: so far it has run on only one real chip.
 4. Restart the computer and try the PIN again
 5. `./setup.sh uninstall`, then check that the password works as before
 
-**Report** in an issue what worked, what did not and how long a PIN took, with:
+**Report** with the [short form](https://github.com/Rbg4445/linux-pin-tpm/issues/new?template=tried-it.yml) what worked, what did not and how long a PIN took, with:
 
 - the output of `./setup.sh report`: versions, computer model, TPM, the daemon's log
 - how you use the TPM otherwise, for example for disk encryption

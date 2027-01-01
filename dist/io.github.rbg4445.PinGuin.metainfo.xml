@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>io.github.rbg4445.PinGuin</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>(MIT OR Apache-2.0) AND LGPL-3.0-or-later</project_license>
+  <name>PinGuin</name>
+  <summary>Sign in with a PIN that your TPM chip checks</summary>
+  <summary xml:lang="tr">TPM çipinin denetlediği bir PIN ile giriş yap</summary>
+  <developer id="io.github.rbg4445"><name>Rbg4445</name></developer>
+  <description>
+    <p>Unlock the lock screen of KDE or GNOME, sudo and administrator windows with a short PIN, and keep passkeys for websites. The TPM 2.0 chip in your computer checks the PIN. Your password keeps working everywhere.</p>
+    <p xml:lang="tr">KDE ya da GNOME kilit ekranını, sudo'yu ve yönetici pencerelerini kısa bir PIN ile aç, siteler için passkey sakla. PIN'i bilgisayarındaki TPM 2.0 çipi denetler. Şifren her yerde çalışmaya devam eder.</p>
+    <p>Experimental: no independent expert has reviewed it yet. Installing it turns nothing on; run linux-pin-tpm-setup install in a terminal for that.</p>
+    <p xml:lang="tr">Deneysel: henüz bağımsız bir uzman incelemedi. Kurmak tek başına bir şey açmaz; bunun için terminalde linux-pin-tpm-setup install komutunu çalıştır.</p>
+  </description>
+  <launchable type="desktop-id">linux-pin-tpm-settings.desktop</launchable>
+  <screenshots>
+    <screenshot type="default">
+      <caption>A switch for each place where the PIN works</caption>
+      <image>https://raw.githubusercontent.com/Rbg4445/linux-pin-tpm/main/docs/en/window-settings.webp</image>
+    </screenshot>
+    <screenshot>
+      <caption>The list of your passkeys</caption>
+      <image>https://raw.githubusercontent.com/Rbg4445/linux-pin-tpm/main/docs/en/window-passkeys.webp</image>
+    </screenshot>
+  </screenshots>
+  <url type="homepage">https://github.com/Rbg4445/linux-pin-tpm</url>
+  <url type="bugtracker">https://github.com/Rbg4445/linux-pin-tpm/issues</url>
+  <content_rating type="oars-1.1"/>
+</component>

@@ -1,4 +1,5 @@
-# build.sh calls this with the finished files in %%{stage}.
+# build.sh calls this with the finished files in %%{stage}. Without that it builds them
+# itself from the two archives that source.sh makes, as Copr and the Open Build Service do.
 %global debug_package %{nil}
 # Qt only for the windows, so that servers and other desktops can do without.
 %global __requires_exclude_from ^%{_bindir}/linux-pin-tpm-dialog$
@@ -18,6 +19,18 @@ Recommends: qt6-declarative-imports
 Requires: tpm2-tss
 Recommends: qt6-qtdeclarative
 %endif
+%if %{undefined stage}
+Source0: pinguin-%{version}.tar.xz
+# The crates of Cargo.lock, since the build has no network.
+Source1: pinguin-%{version}-vendor.tar.xz
+ExclusiveArch: x86_64 aarch64
+BuildRequires: cargo gcc-c++ binutils pkgconf-pkg-config pam-devel systemd-devel systemd-rpm-macros
+%if 0%{?suse_version}
+BuildRequires: tpm2-0-tss-devel qt6-declarative-devel qt6-declarative-imports
+%else
+BuildRequires: tpm2-tss-devel qt6-qtdeclarative-devel
+%endif
+%endif
 
 %description
 For the lock screens of KDE and GNOME, sudo, administrator windows and passkeys.
@@ -25,8 +38,18 @@ The password keeps working everywhere.
 
 Installing the package turns nothing on; run linux-pin-tpm-setup for that.
 
+%if %{undefined stage}
+%prep
+%setup -q -a 1
+mkdir -p .cargo
+cp vendor/config.toml .cargo/config.toml
+
+%build
+dist/stage.sh "$PWD/stage" %{_libdir}/security
+%endif
+
 %install
-cp -a %{stage}/. %{buildroot}/
+cp -a %{?stage}%{!?stage:stage}/. %{buildroot}/
 
 %pre
 # The files that ./setup.sh install leaves in /etc and /usr/local come before those of
@@ -72,5 +95,6 @@ fi
 /usr/lib/systemd/system/linux-pin-tpm*.service
 /usr/lib/systemd/user/linux-pin-tpm*.service
 %{_datadir}/applications/linux-pin-tpm-settings.desktop
+%{_datadir}/metainfo/io.github.rbg4445.PinGuin.metainfo.xml
 %{_datadir}/plasma/shells/org.linux_pin_tpm.lockscreen
 /usr/share/doc/pinguin

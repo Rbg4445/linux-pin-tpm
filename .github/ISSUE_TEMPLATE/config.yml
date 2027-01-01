@@ -1,0 +1,5 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Report a security hole / Güvenlik açığı bildir
+    url: https://github.com/Rbg4445/linux-pin-tpm/security/advisories/new
+    about: Privately, not in a public issue. Herkese açık yazma, buradan gizlice bildir.

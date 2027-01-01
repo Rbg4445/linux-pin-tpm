@@ -20,7 +20,7 @@ license = "(MIT OR Apache-2.0) AND LGPL-3.0-or-later"
 argon2 = { version = "0.5", default-features = false, features = ["alloc", "zeroize"] }
 linux-pin-tpm-proto = { path = "proto" }
 p256 = { version = "0.13", default-features = false, features = ["ecdsa"] }
-rpassword = "7"
+rpassword = "8"
 rustix = { version = "1", features = ["net", "process", "rand", "time"] }
 sha2 = "0.10"
 tss-esapi = "7"

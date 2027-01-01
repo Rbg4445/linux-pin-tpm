@@ -35,7 +35,7 @@ All 52 pictures: [gallery](docs/gallery.md)
 ![Wanted: other computers. Two have been tried so far. Yours could be the third.](docs/en/section-join.svg)
 
 **Wanted: people to test it on real hardware and to review the code.** See
-[CONTRIBUTING.md](CONTRIBUTING.md).
+[CONTRIBUTING.md](CONTRIBUTING.md). Tried it already? [Tell us how it went](https://github.com/Rbg4445/linux-pin-tpm/issues/new?template=tried-it.yml), good or bad.
 
 ## On the lock screen
 

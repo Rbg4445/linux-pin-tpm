@@ -297,6 +297,8 @@ değişikliklerini ekledi. TPM'i Nuvoton NPCT75x, yazılımı 7.2.4.1. Bunu biz 
 
 ![Başka bilgisayarlar aranıyor. Şimdiye kadar ikisinde denendi. Üçüncüsü seninki olabilir.](docs/tr/section-join.svg)
 
+Denedin mi? İyi ya da kötü, [nasıl gittiğini yaz](https://github.com/Rbg4445/linux-pin-tpm/issues/new?template=tried-it.yml).
+
 En çok başka TPM çiplerinde deneyecek ve kodu inceleyecek kişilere ihtiyaç var:
 [CONTRIBUTING.md](CONTRIBUTING.md) (İngilizce). Kod ve belgeler Claude (yapay zekâ)
 yardımıyla yazıldı; bağımsız bir uzman henüz incelemedi.

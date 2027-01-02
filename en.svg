@@ -1,0 +1,45 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 420" font-family="system-ui, 'Segoe UI', 'Noto Sans', sans-serif" role="img" aria-label="The project in numbers: Automated tests 81, Lines of code, tests included 10,365, Commits 58">
+<rect width="960" height="420" rx="14" fill="#12263c"/>
+<text x="32.0" y="44.0" fill="#fff" font-size="21" font-weight="600">The project in numbers</text>
+<text x="32.0" y="70.0" fill="#b9cde2" font-size="14" >Counted from the code and its history. Updated 2 Jan 2027.</text>
+<rect x="32" y="92" width="288" height="84" rx="10" fill="#1b3a5b"/>
+<text x="50.0" y="132.0" fill="#fff" font-size="30" font-weight="600">81</text>
+<text x="50.0" y="159.0" fill="#b9cde2" font-size="14" >Automated tests</text>
+<rect x="336" y="92" width="288" height="84" rx="10" fill="#1b3a5b"/>
+<text x="354.0" y="132.0" fill="#fff" font-size="30" font-weight="600">10,365</text>
+<text x="354.0" y="159.0" fill="#b9cde2" font-size="14" >Lines of code, tests included</text>
+<rect x="640" y="92" width="288" height="84" rx="10" fill="#1b3a5b"/>
+<text x="658.0" y="132.0" fill="#fff" font-size="30" font-weight="600">58</text>
+<text x="658.0" y="159.0" fill="#b9cde2" font-size="14" >Commits</text>
+<text x="32.0" y="216.0" fill="#fff" font-size="15" font-weight="600">Commits per day, last 30 days</text>
+<path d="M56 320.0h480" stroke="#29496b"/>
+<text x="48.0" y="324.0" fill="#b9cde2" font-size="12" text-anchor="end">18</text>
+<path d="M56 264.0h480" stroke="#29496b"/>
+<text x="48.0" y="268.0" fill="#b9cde2" font-size="12" text-anchor="end">36</text>
+<path fill="#7fb4e6" d="M378.0 376V358.2q0 -4.0 4.0 -4.0h4.0q4.0 0 4.0 4.0V376Z"><title>24 Dec: 7</title></path>
+<path fill="#7fb4e6" d="M394.0 376V358.2q0 -4.0 4.0 -4.0h4.0q4.0 0 4.0 4.0V376Z"><title>25 Dec: 7</title></path>
+<path fill="#7fb4e6" d="M410.0 376V370.7q0 -4.0 4.0 -4.0h4.0q4.0 0 4.0 4.0V376Z"><title>26 Dec: 3</title></path>
+<path fill="#7fb4e6" d="M426.0 376V271.1q0 -4.0 4.0 -4.0h4.0q4.0 0 4.0 4.0V376Z"><title>27 Dec: 35</title></path>
+<path fill="#7fb4e6" d="M474.0 376V373.8q0 -4.0 4.0 -4.0h4.0q4.0 0 4.0 4.0V376Z"><title>30 Dec: 2</title></path>
+<path fill="#7fb4e6" d="M506.0 376V367.6q0 -4.0 4.0 -4.0h4.0q4.0 0 4.0 4.0V376Z"><title>1 Jan: 4</title></path>
+<path d="M56 376h480" stroke="#3f6f9f"/>
+<text x="56.0" y="396.0" fill="#b9cde2" font-size="12" text-anchor="start">4 Dec</text>
+<text x="304.0" y="396.0" fill="#b9cde2" font-size="12" text-anchor="middle">19 Dec</text>
+<text x="536.0" y="396.0" fill="#b9cde2" font-size="12" text-anchor="end">2 Jan</text>
+<text x="592.0" y="216.0" fill="#fff" font-size="15" font-weight="600">Lines per language</text>
+<text x="592.0" y="253.0" fill="#b9cde2" font-size="13" >Rust</text>
+<path fill="#7fb4e6" d="M650 240h196.0q4.0 0 4.0 4.0v8.0q0 4.0 -4.0 4.0H650Z"><title>Rust: 6,274</title></path>
+<text x="858.0" y="253.0" fill="#fff" font-size="13" >6,274</text>
+<text x="592.0" y="283.0" fill="#b9cde2" font-size="13" >QML</text>
+<path fill="#7fb4e6" d="M650 270h50.9q4.0 0 4.0 4.0v8.0q0 4.0 -4.0 4.0H650Z"><title>QML: 1,723</title></path>
+<text x="712.9" y="283.0" fill="#fff" font-size="13" >1,723</text>
+<text x="592.0" y="313.0" fill="#b9cde2" font-size="13" >Shell</text>
+<path fill="#7fb4e6" d="M650 300h43.7q4.0 0 4.0 4.0v8.0q0 4.0 -4.0 4.0H650Z"><title>Shell: 1,496</title></path>
+<text x="705.7" y="313.0" fill="#fff" font-size="13" >1,496</text>
+<text x="592.0" y="343.0" fill="#b9cde2" font-size="13" >Python</text>
+<path fill="#7fb4e6" d="M650 330h20.9q4.0 0 4.0 4.0v8.0q0 4.0 -4.0 4.0H650Z"><title>Python: 782</title></path>
+<text x="682.9" y="343.0" fill="#fff" font-size="13" >782</text>
+<text x="592.0" y="373.0" fill="#b9cde2" font-size="13" >C++</text>
+<path fill="#7fb4e6" d="M650 360h0.0q3.0 0 3.0 3.0v10.0q0 3.0 -3.0 3.0H650Z"><title>C++: 90</title></path>
+<text x="661.0" y="373.0" fill="#fff" font-size="13" >90</text>
+</svg>

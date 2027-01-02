@@ -319,7 +319,7 @@ enable_passkey() {
     systemctl enable --quiet linux-pin-tpm-uhid
     systemctl restart linux-pin-tpm-uhid
     systemctl --global enable --quiet linux-pin-tpm-passkey
-    ! enabled sudo && ! enabled admin || say "note: the same PIN now also makes someone administrator; see SECURITY.md" \
+    { ! enabled sudo && ! enabled admin; } || has_admin_pin || say "note: the same PIN now also makes someone administrator; see SECURITY.md" \
         "dikkat: aynı PIN yönetici izni de veriyor; bak: SECURITY.tr.md"
     say "browsers can use passkeys with the PIN after you log out and in again" \
         "oturumu kapatıp yeniden açınca tarayıcılar PIN'li passkey kullanabilir"
